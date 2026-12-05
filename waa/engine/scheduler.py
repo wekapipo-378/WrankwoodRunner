@@ -46,7 +46,14 @@ from .verifier import ActionVerifier
 logger = logging.getLogger("waa.engine.scheduler")
 
 # 网页状态栏显示用
-_KIND_TEXT = {"deploy": "部署", "skill": "技能", "retreat": "撤退", "pause": "暂停", "rate": "回费速度"}
+_KIND_TEXT = {
+    "deploy": "部署",
+    "skill": "技能",
+    "retreat": "撤退",
+    "pause": "暂停",
+    "speed": "切换倍速",
+    "rate": "回费速度",
+}
 
 FRAME_ROLLBACK_LIMIT: int = 120
 OUT_OF_BATTLE_STOP_S: float = 3.0
@@ -584,6 +591,15 @@ class AxisScheduler:
         """Re-project scheduled `RateEvent` frames to raw clock space after frame calibration."""
         with self._doc_lock:
             self._configure_rate_events_locked(self.current_frame())
+
+    def rebind_clock(self, clock: FrameClock) -> None:
+        """运行中换了时钟对象（切时钟模式）：接管新的那份，接着按它算帧号。
+
+        切模式是建一个新时钟对象，调度器手里那份旧对象从此没人喂数据，帧号会冻住。
+        所以换完必须叫这个：换引用 → 重新挂回报回调 → 按当前帧重算 rate events。
+        """
+        self.clock = clock
+        self.refresh_rate_events()
 
     def _rate_events_done(self) -> bool:
         if self._rate_last is None:
@@ -1309,6 +1325,23 @@ class AxisScheduler:
         return ok, (actual if ok else None), False
 
     # ---- Pause Action Execution ----
+    def _speed_at_frame(self, action: AxisAction, frame: int) -> tuple[bool, int | None]:
+        """切换倍速（用户 2026-12-05 定，A 方案）：只点倍速按钮，不改暂停 / 运行状态。
+
+        想「暂停中切速」就在轴里先放一个暂停动作；想切完接着打就什么都不用加。
+        """
+        want = action.speed
+        if want not in (1, 2):
+            self.state_store.set_error("切换倍速动作没写目标倍速（1 或 2）")
+            return False, None
+        cur = self.current_frame()
+        if cur != frame:
+            return False, None
+        self.state_store.set_phase(f"切换倍速：{int(want)} 倍速")
+        if not self.primitives.ensure_speed(int(want)):
+            return False, None
+        return True, self.current_frame()
+
     def _pause_at_frame(self, action: AxisAction, frame: int) -> tuple[bool, int | None]:
         if self.primitives.bullet_state() is True:
             if not self.primitives.exit_bullet_chain():
@@ -1395,6 +1428,9 @@ class AxisScheduler:
                 )
             elif action.kind == "pause":
                 ok, actual = self._pause_at_frame(action, target_frame)
+                skipped = False
+            elif action.kind == "speed":
+                ok, actual = self._speed_at_frame(action, target_frame)
                 skipped = False
             else:
                 ok, actual, skipped = False, None, False

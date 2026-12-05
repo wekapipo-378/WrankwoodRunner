@@ -1,4 +1,4 @@
-export type ActionKind = 'deploy' | 'skill' | 'retreat' | 'pause' | 'rate' | 'noop'
+export type ActionKind = 'deploy' | 'skill' | 'retreat' | 'pause' | 'speed' | 'rate' | 'noop'
 export type Direction = 'up' | 'down' | 'left' | 'right'
 export type ClockMode = 'cost_bar' | 'logic_icon' | 'hybrid'
 export type NegativeCostMode = 'auto' | 'on' | 'off'
@@ -51,6 +51,7 @@ export interface AxisAction {
   when: string | null
   rate_mode: RateMode | null
   rate_percent: number | null
+  speed: 1 | 2 | null
   note: string
 }
 

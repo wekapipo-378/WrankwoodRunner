@@ -35,6 +35,8 @@ _KIND_TO_EN: dict[str, ActionKind] = {
     "retreat": "retreat",
     "暂停": "pause",
     "pause": "pause",
+    "切换倍速": "speed",
+    "speed": "speed",
     "回费速度": "rate",
     "rate": "rate",
     "无操作": "noop",
@@ -46,6 +48,7 @@ _KIND_TO_CN: dict[ActionKind, str] = {
     "skill": "技能",
     "retreat": "撤退",
     "pause": "暂停",
+    "speed": "切换倍速",
     "rate": "回费速度",
     "noop": "无操作",
 }
@@ -370,6 +373,16 @@ def import_waa_xlsx(path: str) -> tuple[AxisDocument, list[str]]:
                     f"第 {row_idx} 行部署缺少{'/'.join(missing_fields)}，已保留该动作请补充完善"
                 )
 
+        speed = None
+        if kind == "speed":
+            token = _cell(row_val, "单位").strip().lower().replace("倍速", "").replace("x", "")
+            parsed_speed = int(float(token)) if token else None
+            if parsed_speed not in (1, 2):
+                warnings.append(f"第 {row_idx} 行切换倍速只认 1 或 2，已跳过")
+                continue
+            speed = parsed_speed
+            unit = None
+
         rate_mode = None
         rate_percent = None
         if kind == "rate":
@@ -396,6 +409,7 @@ def import_waa_xlsx(path: str) -> tuple[AxisDocument, list[str]]:
                 enabled=enabled,
                 rate_mode=rate_mode,  # type: ignore[arg-type]
                 rate_percent=rate_percent,
+                speed=speed,  # type: ignore[arg-type]
                 note=note,
             )
         )
@@ -439,6 +453,8 @@ def export_report_xlsx(
         counts[status if status in counts else "pending"] += 1
 
         unit_disp = action.unit or ""
+        if action.kind == "speed":
+            unit_disp = f"{action.speed} 倍速" if action.speed else ""
         if action.kind == "rate":
             unit_disp = "自动" if action.rate_mode == "auto" else (
                 f"{action.rate_percent:g}%" if action.rate_percent is not None else ""

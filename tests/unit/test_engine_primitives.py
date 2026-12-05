@@ -34,6 +34,7 @@ from waa.engine.primitives import (
     PAUSE_LEFT_RATIO,
     PAUSE_RIGHT_RATIO,
     SKILL_KEY,
+    VK_D,
     ActionPrimitives,
     clamp_direction_swipe,
 )
@@ -904,15 +905,36 @@ def test_ensure_speed_returns_as_soon_as_2x_shows() -> None:
         threading.Thread(target=later, daemon=True).start()
 
     touch = MockTouch(on_click=flip)
+    keyboard = MockInputWin32(on_key_up=lambda _vk: flip())
     prim = ActionPrimitives(
-        touch=touch, input_win32=MockInputWin32(), state_store=store, geometry=geom
+        touch=touch, input_win32=keyboard, state_store=store, geometry=geom
     )
     t0 = time.perf_counter()
     assert prim.ensure_speed(2) is True
     elapsed = time.perf_counter() - t0
-    assert len(touch.events) == 1
+    assert ("down", VK_D) in keyboard.keys and ("up", VK_D) in keyboard.keys
+    assert touch.events == []  # 默认走键盘：一次都不点鼠标
     assert elapsed < 0.25
     assert prim.speed_override == 2
+
+
+def test_ensure_speed_can_still_use_touch() -> None:
+    """speed_method="touch" 时还是点 (1645,72)，给现场留退路。"""
+    geom = ViewportGeometry.from_16_9(1920, 1080)
+    store = BattleStateStore()
+    store.update_tick(*_make_tick(1, speed_m=2.0, running=True))
+    touch = MockTouch()
+    prim = ActionPrimitives(
+        touch=touch,
+        input_win32=MockInputWin32(),
+        state_store=store,
+        geometry=geom,
+        speed_method="touch",
+    )
+    assert prim.ensure_speed(2) is True  # 已经是 2 倍速：不点
+    store.update_tick(*_make_tick(2, speed_m=1.0, running=True))
+    prim.ensure_speed(2)
+    assert touch.events  # 点了触屏
 
 
 def test_drag_direction_default_hold_is_short() -> None:

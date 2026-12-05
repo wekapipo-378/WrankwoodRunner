@@ -6,13 +6,21 @@ import json
 import os
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
 from waa.clock import EntryPause
-from waa.domain.axis import AxisAction, AxisDocument, AxisSettings, EntryPauseConfig, RateEvent
+from waa.domain.axis import (
+    AxisAction,
+    AxisDocument,
+    AxisMeta,
+    AxisSettings,
+    EntryPauseConfig,
+    RateEvent,
+)
 from waa.domain.geometry import ViewportGeometry
 from waa.domain.state import (
     ClockSnapshot,
@@ -2544,3 +2552,78 @@ def test_deploy_after_direction_waits_for_bullet_exit_not_fixed_sleep(
     i = order.index("dir")
     assert order[i + 1] == ("wait_bullet", False, 0.3)
     assert order[i + 2] == "settle"
+
+
+def test_rebind_clock_swaps_and_refreshes() -> None:
+    """运行中换时钟对象：调度器要接管新的那份，并按当前帧重算 rate events。"""
+    doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
+    sched, store, _bus, clock, *_ = _make_wired_scheduler(doc, frame=100)
+    new_clock = FakeClock(frame=321, in_battle=True, running=False)
+    # 真实切换时 clock_pump 会把新时钟的帧号写进 state_store，这里照做
+    new_clock.set_state(frame=321, in_battle=True, running=False, store=store)
+    sched.rebind_clock(new_clock)  # type: ignore[arg-type]
+    assert sched.clock is new_clock
+    assert sched.current_frame() == 321
+
+
+def test_calibrate_switches_mode_while_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """轴运行中切时钟模式：不报错、帧号继承、新时钟交给调度器。"""
+    rt = WaaRuntime(
+        axes_dir=str(tmp_path / "axes"),
+        enable_hotkeys=False,
+        auto_discover_window=False,
+        auto_update_resources=False,
+    )
+    calls: list[tuple[str, Any]] = []
+
+    class _FakeSch:
+        stop_event = threading.Event()
+
+        def rebind_clock(self, clock: Any) -> None:
+            calls.append(("rebind", clock))
+
+        def refresh_rate_events(self) -> None:
+            calls.append(("refresh", None))
+
+    rt._scheduler = _FakeSch()  # type: ignore[assignment]
+    monkeypatch.setattr(type(rt), "is_running", property(lambda _self: True))
+    rt.calibrate_clock(frame=321)
+    rt.calibrate_clock(mode="logic_icon")
+    assert rt._clock_pump.clock_mode == "logic_icon"
+    assert rt._clock_pump.clock_snapshot().frame == 321  # 继承，不归零
+    assert [c[0] for c in calls][-2:] == ["rebind", "refresh"]
+    assert calls[-2][1] is rt._clock_pump.clock
+
+
+def test_speed_action_clicks_speed_button() -> None:
+    """切换倍速：到目标帧点一下倍速按钮，返回成功；没写目标倍速就当失败。"""
+    doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
+    sched, _store, _bus, _clock, *_ = _make_wired_scheduler(doc, frame=100)
+    calls: list[int] = []
+    sched.primitives.ensure_speed = lambda want, **_k: (calls.append(int(want)) or True)  # type: ignore[method-assign]
+    ok, actual = sched._speed_at_frame(
+        AxisAction(frame=100, kind="speed", speed=2), sched.current_frame()
+    )
+    assert ok and calls == [2] and actual == sched.current_frame()
+
+    ok2, _ = sched._speed_at_frame(
+        AxisAction(frame=100, kind="speed"), sched.current_frame()
+    )
+    assert not ok2 and calls == [2]  # 没写目标倍速：不点
+
+
+def test_speed_action_ignored_when_frame_missed() -> None:
+    doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
+    sched, _store, _bus, _clock, *_ = _make_wired_scheduler(doc, frame=100)
+    calls: list[int] = []
+    sched.primitives.ensure_speed = lambda want, **_k: (calls.append(int(want)) or True)  # type: ignore[method-assign]
+    ok, _ = sched._speed_at_frame(AxisAction(frame=120, kind="speed", speed=1), 120)
+    assert not ok and calls == []  # 帧号没到（此刻 100）：一下都不点
+
+
+def test_axis_roundtrip_keeps_speed() -> None:
+    from waa.domain.axis import AxisAction as A
+
+    a = A(frame=30, kind="speed", speed=2)
+    again = A.model_validate(a.model_dump())
+    assert again.speed == 2 and again.kind == "speed"

@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ActionKind = Literal["deploy", "skill", "retreat", "pause", "rate", "noop"]
+ActionKind = Literal["deploy", "skill", "retreat", "pause", "speed", "rate", "noop"]
 Direction = Literal["up", "down", "left", "right"]
 ClockMode = Literal["cost_bar", "logic_icon", "hybrid"]
 
@@ -109,6 +109,7 @@ class AxisAction(BaseModel):
     when: str | None = None
     rate_mode: Literal["auto", "manual"] | None = None
     rate_percent: float | None = None
+    speed: Literal[1, 2] | None = None  # 切换倍速：目标倍速（1 或 2）
     note: str = ""
 
     @field_validator("id", mode="before")

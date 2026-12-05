@@ -74,6 +74,7 @@ export const ACTION_KIND_OPTIONS: Array<{
   { value: 'skill', label: '技能', short: '技能', desc: '选中场上干员开启技能', color: 'text-[#c28b27]' },
   { value: 'retreat', label: '撤退', short: '撤退', desc: '选中场上干员执行撤退', color: 'text-[#c96f6f]' },
   { value: 'pause', label: '暂停', short: '暂停', desc: '停在此帧等待手动恢复', color: 'text-[#8ba09b]' },
+  { value: 'speed', label: '切换倍速', short: '倍速', desc: '点一下倍速按钮，切到 1 或 2 倍速', color: 'text-[#6b8fb5]' },
   { value: 'rate', label: '回费', short: '回费', desc: '切换自动或手动回费速度', color: 'text-[#2e8f7e]' },
   { value: 'noop', label: '无操作', short: '无操作', desc: '仅作时间点标记与占位', color: 'text-[#a3b3ae]' },
 ]
@@ -149,6 +150,7 @@ export function createEmptyAction(frame = 0): AxisAction {
     when: null,
     rate_mode: null,
     rate_percent: null,
+    speed: null,
     note: '',
   }
 }
@@ -229,6 +231,7 @@ export function normalizeAxisDocument(doc: AxisDocument): AxisDocument {
           when: a.when ?? null,
           rate_mode: a.rate_mode ?? null,
           rate_percent: a.rate_percent == null ? null : Number(a.rate_percent),
+          speed: a.speed === 1 || a.speed === 2 ? a.speed : null,
           note: a.note ?? '',
         }))
       : [],

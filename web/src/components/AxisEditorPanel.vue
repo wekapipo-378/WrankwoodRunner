@@ -94,6 +94,11 @@ function chooseKind(action: AxisAction, kind: ActionKind): void {
       action.rate_percent = 50
     }
     action.dir = null
+  } else if (kind === 'speed') {
+    action.speed = action.speed ?? 2
+    action.dir = null
+    action.rate_mode = null
+    action.rate_percent = null
   } else if (kind === 'deploy') {
     action.dir = action.dir || 'right'
     action.rate_mode = null
@@ -104,6 +109,12 @@ function chooseKind(action: AxisAction, kind: ActionKind): void {
     action.rate_percent = null
   }
   closePopup()
+  scheduleAxisSync()
+}
+
+function setSpeed(action: AxisAction, speed: number): void {
+  selectRow(action.id)
+  action.speed = speed === 1 ? 1 : 2
   scheduleAxisSync()
 }
 
@@ -435,6 +446,23 @@ onBeforeUnmount(() => {
                   title="坐标（留空则自动查找场上干员）"
                   @input="onPosInput(action, $event)"
                 />
+              </div>
+
+              <!-- speed: 1X / 2X 两个按钮 -->
+              <div v-else-if="action.kind === 'speed'" class="flex items-center gap-1">
+                <button
+                  v-for="s in [1, 2]"
+                  :key="s"
+                  type="button"
+                  class="px-1.5 py-0.5 rounded-md text-[12.5px] font-medium border-0 transition-colors cursor-pointer whitespace-nowrap"
+                  :class="(action.speed ?? 2) === s
+                    ? 'text-white bg-[#6b8fb5]'
+                    : 'text-[#6b8fb5] bg-[#e8eef5]/70 hover:bg-[#dbe5f0]'"
+                  :title="`切到 ${s} 倍速`"
+                  @click.stop="setSpeed(action, s)"
+                >
+                  {{ s }}X
+                </button>
               </div>
 
               <!-- rate: one-click toggle Auto / Manual % (ZERO native select) -->
