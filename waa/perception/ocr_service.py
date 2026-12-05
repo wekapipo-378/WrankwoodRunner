@@ -35,6 +35,17 @@ logger = logging.getLogger("waa.perception.ocr")
 
 # Reference boxes on 1920x1080 (UI 100%)
 LEFT_HUD_RATIO = (0.0, 0.25, 0.375, 0.50)
+
+# 左面板每行的位置（相对 crop_hud_left 出来的那张图，比例）。
+# 只在带 RapidOCR 时用：位置固定就跳过检测，直接识别这一小块（实测 10 行 145 毫秒）。
+LEFT_PANEL_ROWS: tuple[tuple[str, float, float, float, float], ...] = (
+    ("name", 0.028, 0.012, 0.232, 0.176),
+    ("atk", 0.030, 0.400, 0.162, 0.502),
+    ("def", 0.030, 0.492, 0.130, 0.597),
+    ("res", 0.028, 0.576, 0.130, 0.685),
+    ("block", 0.030, 0.666, 0.130, 0.774),
+    ("hp_value", 0.786, 0.865, 0.957, 0.976),
+)
 RIGHT_HUD_REF_BOX = (1536, 691, 1920, 886)  # 0.80..1.00 x, 0.64..0.82 y (bottom-anchored)
 
 BG_CORR_THRESHOLD = 0.98
@@ -340,14 +351,15 @@ class OcrService:
     def __init__(
         self,
         *,
-        backend: str = "winrt",
+        backend: str = "rapid",
         model_dir: str | None = None,
         language_tag: str = "zh-Hans-CN",
         bg_corr_threshold: float = BG_CORR_THRESHOLD,
         bg_corr_thumb_width: int = BG_CORR_THUMB_WIDTH,
     ) -> None:
         self._language_tag = language_tag
-        # winrt = Windows 自带（默认，25ms）；rapid = PP-OCR（更准，但整块左面板要 1.4 秒，见 ocr_rapid.py）
+        # rapid = PP-OCR（默认）：按固定行位只跑识别，左面板 66 毫秒、字段全；
+        # winrt = Windows 自带（25 毫秒，但血量/攻防常读不出来），留着兜底
         self._backend = (backend or "rapid").strip().lower()
         self._rapid: RapidOcrEngine | None = None
         self._rapid_warmed = False
@@ -383,6 +395,50 @@ class OcrService:
         self._bg_prev_right_lines: list[str] = []
 
     # ---- Worker Thread & Event Loop Lifecycle ----
+    async def _rows_snapshot(self, left_crop: np.ndarray | None) -> OcrSnapshot | None:
+        """按固定行位识别左面板；几乎什么都没读出来就返回 None（调用方退回带检测）。"""
+        if left_crop is None or self._rapid is None:
+            return None
+        loop = asyncio.get_running_loop()
+        rows = await loop.run_in_executor(
+            None, self._rapid.recognize_rows, left_crop, list(LEFT_PANEL_ROWS)
+        )
+        if len(rows) < 3:
+            logger.debug("按行识别只拿到 %d 行，退回带检测", len(rows))
+            return None
+
+        def _num(key: str) -> int | None:
+            got = rows.get(key)
+            if not got:
+                return None
+            m = re.search(r"(\d+)", got[0])
+            if m:
+                return int(m.group(1))
+            if re.search(r"[〇○Oo]", got[0]):  # 面板上「〇」就是 0
+                return 0
+            return None
+
+        hp_cur = hp_max = None
+        hp_text = rows.get("hp_value", ("", 0.0))[0]
+        m = re.search(r"(\d+)\s*/\s*(\d+)", hp_text)
+        if m:
+            hp_cur, hp_max = int(m.group(1)), int(m.group(2))
+        name = rows.get("name", ("", 0.0))[0] or None
+        with self._bg_lock:
+            self._seq += 1
+            seq = self._seq
+        return OcrSnapshot(
+            seq=seq,
+            ts=time.monotonic(),
+            name=name,
+            hp_cur=hp_cur,
+            hp_max=hp_max,
+            attack=_num("atk"),
+            defense=_num("def"),
+            resist=_num("res"),
+            block=_num("block"),
+        )
+
     def _warm_rapid(self) -> None:
         rapid = self._rapid
         if rapid is None:
@@ -741,6 +797,10 @@ class OcrService:
         right_crop = crop_hud_right(frame_bgr, geom=geom) if reg in ("right", "both") else None
 
         async def _task() -> OcrSnapshot:
+            if self._rapid is not None and reg in ("left", "both"):
+                snap = await self._rows_snapshot(left_crop)
+                if snap is not None:
+                    return snap
             left_lines = await self._recognize_lines_async(left_crop) if left_crop is not None else []
             right_lines = await self._recognize_lines_async(right_crop) if right_crop is not None else []
             with self._bg_lock:

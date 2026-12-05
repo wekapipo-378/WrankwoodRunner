@@ -55,3 +55,42 @@ def test_concurrent_recognitions_take_turns() -> None:
     assert lines == ["芬"]
     assert boxes == []  # 假引擎的行没有字框
     assert engine.calls == 2
+
+
+def test_rows_snapshot_maps_fields() -> None:
+    """按行识别：名字、生命、攻防法抗阻挡各自落到对应字段（〇 当 0）。"""
+    svc = OcrService(backend="winrt")  # 不加载模型，只手动塞一个假引擎
+
+    class _FakeRapid:
+        available = True
+
+        def recognize_rows(self, _bgr, _rows):
+            return {
+                "name": ("风雪之眼", 0.99),
+                "atk": ("攻击100", 1.0),
+                "def": ("防御〇", 0.8),
+                "res": ("法抗〇", 0.8),
+                "block": ("阻挡O", 0.85),
+                "hp_value": ("100/100", 1.0),
+            }
+
+    svc._rapid = _FakeRapid()  # type: ignore[assignment]
+    img = np.zeros((540, 1440, 3), np.uint8)
+    snap = asyncio.run(svc._rows_snapshot(img))
+    assert snap is not None
+    assert snap.name == "风雪之眼"
+    assert (snap.hp_cur, snap.hp_max) == (100, 100)
+    assert (snap.attack, snap.defense, snap.resist, snap.block) == (100, 0, 0, 0)
+
+
+def test_rows_snapshot_falls_back_when_empty() -> None:
+    svc = OcrService(backend="winrt")
+
+    class _Empty:
+        available = True
+
+        def recognize_rows(self, _bgr, _rows):
+            return {}
+
+    svc._rapid = _Empty()  # type: ignore[assignment]
+    assert asyncio.run(svc._rows_snapshot(np.zeros((540, 1440, 3), np.uint8))) is None
