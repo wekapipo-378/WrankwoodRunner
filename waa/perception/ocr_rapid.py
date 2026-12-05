@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 class RapidOcrEngine:
     """包一层 `rapidocr_onnxruntime`：进 BGR 图，出一行行文字 + 分数 + 框。"""
 
+    # 只给 onnxruntime 两个线程：默认会拉起全核，短时把采帧和游戏渲染挤掉
+    # （实机 18:05 那把采帧中位从 16.7ms 掉到 133.6ms）。两线程反而更快：单行 12ms。
+    THREADS = 2
+
     def __init__(self, model_dir: str | None = None) -> None:
         self._lock = threading.Lock()
         self._engine: Any = None
@@ -52,7 +56,8 @@ class RapidOcrEngine:
         try:  # 新包：rapidocr >= 3（默认 PP-OCRv6）
             from rapidocr import RapidOCR as NewRapid
 
-            return NewRapid(**self._model_kwargs()), "v3"
+            params = {"EngineConfig.onnxruntime.intra_op_num_threads": self.THREADS}
+            return NewRapid(**self._model_kwargs(), params=params), "v3"
         except Exception:
             pass
         try:  # 老包：rapidocr_onnxruntime（默认 PP-OCRv3）
