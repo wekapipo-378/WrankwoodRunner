@@ -284,25 +284,11 @@ def test_enter_bad_map_stops_without_click(page, word):
     assert r.hands.clicks == [] and r.code() == "refused" and word in r.result.message
 
 
-@pytest.mark.parametrize(
-    ("page", "word"),
-    [(PROXY, "代理"), (NO_NAME, "关卡名"), (WRONG, "代号"), (GREY, "演习按钮不可点")],
-)
-def test_enter_bad_detail_never_clicks_practice(page, word):
-    r = _at_detail().play(page, 10)
-    assert r.hands.clicks == [NODE] and r.code() == "refused" and word in r.result.message
-
-
-def test_enter_short_bad_reading_is_tolerated():
-    r = _at_detail().play(NO_NAME, 2).play(DETAIL, 2.4)
+@pytest.mark.parametrize("page", [PROXY, NO_NAME, WRONG, GREY])
+def test_enter_clicks_practice_without_checks(page):
+    """详情页不核对（用户 2026-12-05 定）：字段不对劲也点演习。"""
+    r = _at_detail().play(page, 2.4).play(BLIND, 0.9).play(SQUAD, 3)
     assert r.hands.clicks == [NODE, PRACTICE]
-
-
-def test_enter_bad_reading_restarts_the_count():
-    r = _at_detail()
-    for _ in range(3):
-        r.play(DETAIL, 0.3).play(NO_NAME, 0.6)  # 只认出一次就又读坏：不点
-    assert r.hands.clicks == [NODE]
 
 
 @pytest.mark.parametrize("mode", ["normal", "raid", None])

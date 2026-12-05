@@ -1,0 +1,215 @@
+"""节点表跑导航的测试：认到就点、不回退、不补点、认不出就等到超时停。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from waa.engine.nav_flow import ENTER, Step, run_flow
+from waa.engine.nav_policy import Target
+from waa.perception.nav_detector import DetailInfo, MapNode, NavPage
+
+T = Target("1-7", "暴君")
+PARK = (20, 1060)
+
+BLIND = NavPage("unknown")
+MAP = NavPage("map", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),))
+DETAIL = NavPage("detail", detail=DetailInfo("1-7", 0.9, "暴君", "normal", True, False))
+SQUAD = NavPage("squad", squad_mode="practice")
+
+
+class _Hands:
+    def __init__(
+        self, blocked: str | None = None, looks: Callable[[], int] | None = None
+    ) -> None:
+        self.clicks: list[tuple[int, int]] = []
+        self.at_click: list[int] = []  # 点下去时已经看过几帧
+        self.blocked = blocked
+        self._looks = looks
+
+    def problem(self) -> str | None:
+        return self.blocked
+
+    def mouse(self) -> tuple[int, int]:
+        return (700, 500)
+
+    def click(self, point: tuple[int, int]) -> tuple[int, int]:
+        self.clicks.append(point)
+        if self._looks is not None:
+            self.at_click.append(self._looks())
+        return point
+
+    def park(self) -> tuple[int, int]:
+        return PARK
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, secs: float) -> None:
+        self.t += secs
+
+
+class _Run:
+    """``pages`` 一次给一帧，用完了就重复最后一帧。"""
+
+    def __init__(self, pages: list[NavPage], **kwargs: object) -> None:
+        self.pages = pages
+        self.i = 0
+        self.clock = _Clock()
+        self.events: list[str] = []
+        self.hands = _Hands(looks=lambda: self.i)
+        self.result = run_flow(
+            kwargs.pop("flow", ENTER),  # type: ignore[arg-type]
+            "map",
+            T,
+            self.hands,
+            look=self._look,
+            capture=lambda: None,
+            stopped=lambda: False,
+            on_event=lambda name, _d: self.events.append(name),
+            clock=self.clock,
+            sleep=self.clock.sleep,
+            period_s=0.15,
+            **kwargs,  # type: ignore[arg-type]
+        )
+
+    def _look(self) -> NavPage:
+        page = self.pages[min(self.i, len(self.pages) - 1)]
+        self.i += 1
+        return page
+
+
+def test_three_steps_click_twice_then_stop_on_squad():
+    r = _Run([MAP, BLIND, DETAIL, DETAIL, DETAIL, BLIND, SQUAD])
+    assert r.hands.clicks == [(959, 338), (1340, 985)]
+    assert r.result.ok and r.result.code == "on_squad"
+    assert [e for e in r.events if e != "page"] == ["click", "click"]
+
+
+def test_one_sighting_is_enough():
+    r = _Run([MAP])
+    assert r.hands.clicks == [(959, 338)]
+    assert r.hands.at_click == [1]  # 第一帧认出就点了，没有等第二次
+
+
+def test_clicked_page_never_clicked_again():
+    r = _Run([MAP, MAP, MAP, MAP])
+    assert r.hands.clicks == [(959, 338)]
+    assert r.result.code == "timeout"
+
+
+def test_practice_click_waits_for_dwell():
+    """详情页认出后多等 0.3 秒再点演习（淡入时点会打空，实机 15:15 那把就是）。"""
+    r = _Run([MAP, BLIND, DETAIL, DETAIL, DETAIL, DETAIL, SQUAD])
+    assert r.hands.clicks == [(959, 338), (1340, 985)]
+    assert r.hands.at_click[1] >= 4  # 0.3 秒 / 0.15 秒一看：至少第 4 帧才点演习
+
+
+def test_detail_is_clicked_even_if_fields_look_wrong():
+    """详情页不核对（用户 2026-12-05 定）：字段再不对劲，认出就点演习。"""
+    wrong = NavPage("detail", detail=DetailInfo("1-1", 0.9, "孤岛", "raid", False, True))
+    r = _Run([MAP, BLIND, wrong, wrong, wrong, BLIND, SQUAD])
+    assert r.hands.clicks == [(959, 338), (1340, 985)]
+    assert r.result.ok and r.result.code == "on_squad"
+
+
+def test_bare_detail_page_without_reading_is_clicked():
+    r = _Run([MAP, BLIND, NavPage("detail"), NavPage("detail"), NavPage("detail"), BLIND, SQUAD])
+    assert r.hands.clicks == [(959, 338), (1340, 985)]
+
+
+def test_map_without_target_clicks_nothing():
+    empty = NavPage("map", nodes=(MapNode("1-8", 400, 300, 0.9, 0.9),))
+    r = _Run([empty])
+    assert r.hands.clicks == []
+    assert r.result.code == "timeout"
+
+
+def test_map_target_in_forbidden_corner_clicks_nothing():
+    corner = NavPage("map", nodes=(MapNode("1-7", 1500, 50, 0.9, 0.9),))
+    r = _Run([corner])
+    assert r.hands.clicks == []
+    assert r.result.code == "timeout"
+
+
+def test_unknown_page_waits_then_times_out():
+    r = _Run([BLIND])
+    assert r.result.code == "timeout"
+    assert r.clock.t >= 8.0
+
+
+def test_dwell_holds_click():
+    slow = {"map": Step("地图上恰好一个目标关", "map", "点目标关", (), 8.0, 1.0)}
+    r = _Run([MAP], flow=slow)
+    assert r.hands.clicks == [(959, 338)]
+    assert r.hands.at_click == [8]  # 1 秒 dwell / 0.15 秒一看，第 8 帧才点
+
+
+def test_blocked_hands_never_clicks():
+    hands = _Hands(blocked="游戏不在前台")
+    clock = _Clock()
+    result = run_flow(
+        ENTER,
+        "map",
+        T,
+        hands,
+        look=lambda: MAP,
+        capture=lambda: None,
+        stopped=lambda: False,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert hands.clicks == []
+    assert result.code == "not_ready"
+
+
+def test_capture_problem_stops_before_click():
+    hands = _Hands()
+    clock = _Clock()
+    result = run_flow(
+        ENTER,
+        "map",
+        T,
+        hands,
+        look=lambda: MAP,
+        capture=lambda: "抓屏断了（游戏关了？）",
+        stopped=lambda: False,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert hands.clicks == []
+    assert result.code == "capture"
+
+
+def test_stopped_before_click():
+    hands = _Hands()
+    clock = _Clock()
+    result = run_flow(
+        ENTER,
+        "map",
+        T,
+        hands,
+        look=lambda: MAP,
+        capture=lambda: None,
+        stopped=lambda: True,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert hands.clicks == []
+    assert result.code == "stopped"
+
+
+def test_entry_for_accepts_squad_map_detail_only():
+    from waa.engine.nav_flow import entry_for
+
+    assert entry_for(SQUAD) == ()  # 已经在编队：不用走
+    assert entry_for(MAP) == ("map",)
+    assert entry_for(DETAIL) == ("detail",)
+    assert entry_for(NavPage("failed")) is None  # 失败页、结算页不接（用户定）
+    assert entry_for(NavPage("settle")) is None
+    assert entry_for(BLIND) is None
+    assert entry_for(NavPage("squad", squad_mode="normal")) is None  # 不是演习编队

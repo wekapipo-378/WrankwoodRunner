@@ -12,10 +12,10 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .nav_flow import ENTER, run_flow
 from .nav_policy import Outcome, RoundTracker, Target
 from .scheduler import EXIT_REASON_TEXT
 from .stage_nav import (
-    EnterStage,
     LeaveBattle,
     NavHands,
     NavResult,
@@ -402,12 +402,22 @@ def back_to_squad(
     result = _drive(leave, look=look, capture=capture, stopped=stopped, clock=clock, sleep=sleep)
     if not result.ok or result.code != "on_map":
         return result
-    enter = EnterStage(target, hands, on_event=on_event)
-    return _drive(enter, look=look, capture=capture, stopped=stopped, clock=clock, sleep=sleep)
+    return run_flow(
+        ENTER,
+        "map",
+        target,
+        hands,
+        look=look,
+        capture=capture,
+        stopped=stopped,
+        on_event=on_event,
+        clock=clock,
+        sleep=sleep,
+    )
 
 
 def _drive(
-    flow: LeaveBattle | EnterStage,
+    flow: LeaveBattle,
     *,
     look: Callable[[], NavPage | None],
     capture: Callable[[], str | None],

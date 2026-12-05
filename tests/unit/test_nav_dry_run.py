@@ -101,13 +101,12 @@ def test_unknown_hint_once_and_rearmed(tmp_path):
     assert sum("20 秒" in x for x in lines) == 2
 
 
-def test_stop_lists_all_reasons_and_keeps_going(tmp_path):
+def test_detail_clicks_practice_without_checks(tmp_path):
     bad = DetailInfo("1-1", 0.99, "孤岛", "normal", False, True)
     dry, det, lines = _dry(tmp_path, NavPage("detail", detail=bad))
     dry.feed(FRAME, 0.0)
     dry.feed(FRAME, 0.3)
-    for word in ("停", "代号不符", "关卡名不符", "代理指挥勾着", "演习按钮不可点"):
-        assert word in lines[0]
+    assert lines[0].endswith("点演习") or "点演习" in lines[0]
     det.page = NavPage("squad", squad_mode="practice")
     dry.feed(FRAME, 0.6)
     dry.feed(FRAME, 0.9)

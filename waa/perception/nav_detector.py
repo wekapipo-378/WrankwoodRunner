@@ -474,9 +474,8 @@ class NavDetector:
                 return NavPage("unknown", scores=scores)
             return NavPage("map", nodes=nodes, scores=scores)
         if kind == "detail":
+            # 只给工具看：详情页不核对（用户 2026-12-05 定），读不出来也算认出详情页
             detail = self._read_detail(frame, gray, scores, ocr)
-            if detail is None:
-                return NavPage("unknown", scores=scores)
             return NavPage("detail", detail=detail, scores=scores)
         if kind == "squad":
             mode = self._squad_mode(frame, scores)

@@ -79,8 +79,9 @@ def test_single_page_is_recognized_and_two_at_once_is_unknown(detector):
     assert detector.detect(_paste("settle", "failed")).kind == "unknown"
     # 只有章节条、一个关卡都认不出，不算地图
     assert detector.detect(_paste("chapter_bar")).kind == "unknown"
-    # 只有开始按钮、没有标题，不算详情页
-    assert detector.detect(_paste("btn_start")).kind == "unknown"
+    # 只有开始按钮、没有标题也算详情页：详情页不核对（用户 2026-12-05 定）
+    page = detector.detect(_paste("btn_start"))
+    assert (page.kind, page.detail) == ("detail", None)
 
 
 def test_hud_reading_needs_a_clear_hud(detector):

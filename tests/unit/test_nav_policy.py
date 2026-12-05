@@ -63,22 +63,12 @@ def test_click_rules(page, action, point):
         (NavPage("map", nodes=(_node("1-70"), _node("11-7"))), "stop", "找不到"),
         (NavPage("map", nodes=(_node("1-7"), _node("1-7", 300, 300))), "stop", "不唯一"),
         (NavPage("map"), "stop", "找不到"),
-        (_detail(code="1-1"), "stop", "代号不符"),
-        (_detail(code=""), "stop", "代号不符"),
-        (_detail(name=None), "stop", "关卡名不符"),
-        (_detail(name="孤岛"), "stop", "关卡名不符"),
-        (_detail(difficulty="raid", proxy_on=None), "stop", "不是普通难度"),
-        (_detail(difficulty=None), "stop", "认不出难度"),
-        (_detail(proxy_on=True, practice_enabled=False), "stop", "代理指挥勾着"),
-        (_detail(proxy_on=None), "stop", "认不出代理"),
-        (_detail(practice_enabled=False), "stop", "演习按钮不可点"),
         (NavPage("squad", squad_mode="normal"), "stop", "普通"),
         (NavPage("squad", squad_mode="raid"), "stop", "突袭"),
         (NavPage("squad", squad_mode=None), "stop", "认不出"),
         (NavPage("unknown"), "wait", "认不出"),
         (NavPage("unknown", blocker="save_proxy"), "wait", "save_proxy"),
         (NavPage("unsupported"), "wait", "16:9"),
-        (NavPage("detail"), "wait", "认不出"),
     ],
 )
 def test_no_point_unless_everything_fits(page, verdict, word):
@@ -87,9 +77,17 @@ def test_no_point_unless_everything_fits(page, verdict, word):
     assert any(word in r for r in d.reasons)
 
 
-def test_detail_lists_every_problem():
-    d = decide(_detail(code="1-1", name="x", difficulty="raid", proxy_on=True), T)
-    assert len(d.reasons) == 4
+def test_detail_never_checks_anything():
+    """用户 2026-12-05 定：详情页不核对，认出就点演习。"""
+    for page in (
+        _detail(code="1-1"),
+        _detail(name=None),
+        _detail(difficulty="raid", proxy_on=None),
+        _detail(practice_enabled=False),
+        NavPage("detail"),
+    ):
+        d = decide(page, T)
+        assert (d.verdict, d.action, d.point) == ("click", "点演习", (1340, 985))
 
 
 @pytest.mark.parametrize(
@@ -249,7 +247,7 @@ def test_missing_glyph_text():
     det = NavDetector()
     assert np_.missing_glyph_text(det, "1-7") is None
     text = np_.missing_glyph_text(det, "1-4")
-    assert text is not None and "地图缺 4" in text and "详情页缺 4" in text
+    assert text is not None and "地图缺 4" in text and "详情页" not in text
 
 
 def test_policy_has_no_input_code():

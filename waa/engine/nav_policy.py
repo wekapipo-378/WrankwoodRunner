@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from waa.perception.nav_detector import HudRead, NavDetector, NavPage, detail_problems
+from waa.perception.nav_detector import HudRead, NavDetector, NavPage
 
 Verdict = Literal["click", "wait", "stop", "done"]
 Outcome = Literal["success", "failed", "unreadable"]
@@ -123,13 +123,9 @@ def decide(page: NavPage, target: Target, outcome: Outcome = "unreadable") -> De
         seen = "、".join(n.code for n in page.nodes) or "无"
         why = "找不到" if not hits else f"不唯一（{len(hits)} 个）"
         return _stop(f"地图上目标 {target.code} {why}，认出的有：{seen}")
-    if page.kind == "detail" and page.detail is not None:
-        problems = detail_problems(page.detail, code=target.code, name=target.name)
-        if not page.detail.practice_enabled:
-            problems.append("演习按钮不可点")
-        if problems:
-            return _stop(*problems)
-        return _click("detail", "点演习", PRACTICE_POINT, "代号、名字、难度、代理都核对通过")
+    if page.kind == "detail":
+        # 用户 2026-12-05 定：详情页不核对，认出就点演习
+        return _click("detail", "点演习", PRACTICE_POINT, "认出详情页（不核对）")
     if page.kind == "squad":
         if page.squad_mode == "practice":
             return _click("squad", "编队点开始行动", SQUAD_START_POINT, "蓝色演习编队")
@@ -252,9 +248,9 @@ def resolve_target(levels: Iterable[Mapping[str, Any]], code: str) -> Target:
 
 
 def missing_glyph_text(detector: NavDetector, code: str) -> str | None:
-    """缺字模时的说明；不缺返回 None。"""
+    """缺字模时的说明；不缺返回 None。详情页不读代号了（用户 2026-12-05 定），只查地图。"""
     parts = []
-    for glyph_set, label in (("map", "地图"), ("detail", "详情页")):
+    for glyph_set, label in (("map", "地图"),):
         missing = detector.missing_glyphs(code, glyph_set)  # type: ignore[arg-type]
         if missing:
             parts.append(f"{label}缺 {' '.join(missing)}")
