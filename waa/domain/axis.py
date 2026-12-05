@@ -120,6 +120,14 @@ class AxisAction(BaseModel):
             return _new_action_id()
         return value
 
+    @field_validator("unit", "alias", "pos", "when", mode="before")
+    @classmethod
+    def _blank_text_to_none(cls, value: Any) -> Any:
+        # 网页 / Excel / AI 导入的空串、纯空格统一成 None（scheduler 靠 unit is None 分支）
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("dir", mode="before")
     @classmethod
     def _normalize_dir(cls, value: Any) -> Any:

@@ -160,6 +160,28 @@ def test_axis_action_validation_and_properties():
         AxisAction(frame=10, kind="invalid_kind")
 
 
+@pytest.mark.parametrize("blank", ["", "   ", "	 　"])
+def test_axis_action_blank_text_fields_become_none(blank: str):
+    # 网页新行干员名默认 ''，存成 '' 会改变 scheduler 里 unit is None 的分支
+    action = AxisAction(
+        frame=10, kind="deploy", unit=blank, alias=blank, pos=blank, when=blank
+    )
+    assert action.unit is None
+    assert action.alias is None
+    assert action.pos is None
+    assert action.when is None
+
+
+def test_axis_action_non_blank_text_fields_kept_as_is():
+    action = AxisAction(
+        frame=10, kind="deploy", unit="能天使", alias="近卫车", pos="D2", when="cost >= 10"
+    )
+    assert action.unit == "能天使"
+    assert action.alias == "近卫车"
+    assert action.pos == "D2"
+    assert action.when == "cost >= 10"
+
+
 def test_axis_document_json_roundtrip_and_helpers():
     doc = AxisDocument(
         meta=AxisMeta(name="1-7 示例", stage_code="1-7", author="waa"),

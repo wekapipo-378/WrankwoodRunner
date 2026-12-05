@@ -156,7 +156,11 @@ function toggleExpand(actionId: string, focusField?: 'when' | 'frame_end'): void
 }
 
 function hasExtraConfig(action: AxisAction): boolean {
-  return action.frame_end != null || Boolean(action.when && action.when.trim())
+  return (
+    action.frame_end != null ||
+    Boolean(action.when && action.when.trim()) ||
+    Boolean(action.alias && action.alias.trim())
+  )
 }
 
 function onFrameEndInput(action: AxisAction, ev: Event): void {
@@ -173,6 +177,12 @@ function onFrameEndInput(action: AxisAction, ev: Event): void {
 function onPosInput(action: AxisAction, ev: Event): void {
   const raw = (ev.target as HTMLInputElement).value.trim().toUpperCase()
   action.pos = raw || null
+  scheduleAxisSync()
+}
+
+function onAliasInput(action: AxisAction, ev: Event): void {
+  const raw = (ev.target as HTMLInputElement).value
+  action.alias = raw.trim() ? raw : null
   scheduleAxisSync()
 }
 
@@ -527,7 +537,7 @@ onBeforeUnmount(() => {
                         ? 'text-[#c28b27] hover:bg-[#faf0db]'
                         : 'text-[#8ba09b] hover:text-[#2e8f7e] hover:bg-[#edf4f1]'
                   "
-                  title="展开编辑截止帧与执行条件"
+                  title="展开编辑简称、截止帧与执行条件"
                   @click.stop="toggleExpand(action.id)"
                 >
                   <SlidersHorizontal class="w-3.5 h-3.5" />
@@ -561,6 +571,20 @@ onBeforeUnmount(() => {
             <td colspan="7" class="px-4 py-2.5">
               <div class="space-y-2">
                 <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <!-- alias (deploy only) -->
+                  <div v-if="action.kind === 'deploy'" class="flex items-center gap-2">
+                    <span class="text-[12px] text-[#8ba09b] shrink-0">简称</span>
+                    <input
+                      :id="`detail-alias-${action.id}`"
+                      :value="action.alias ?? ''"
+                      type="text"
+                      placeholder="可留空"
+                      class="paper-input w-28 py-1 px-2 text-[12.5px]"
+                      @input="onAliasInput(action, $event)"
+                    />
+                    <span class="text-[11.5px] text-[#a3b3ae]">技能 / 撤退可用简称指代</span>
+                  </div>
+
                   <!-- frame_end -->
                   <div class="flex items-center gap-2">
                     <span class="text-[12px] text-[#8ba09b] shrink-0">截止帧</span>
