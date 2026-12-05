@@ -35,6 +35,7 @@ from waa.engine.primitives import (
     PAUSE_RIGHT_RATIO,
     SKILL_KEY,
     VK_D,
+    VK_ESCAPE,
     ActionPrimitives,
     clamp_direction_swipe,
 )
@@ -964,3 +965,19 @@ def test_check_target_at_rightmost_looks_once_by_default() -> None:
     prim.latest_bgr = lambda: np.zeros((1080, 1920, 3), np.uint8)  # type: ignore[method-assign]
     assert prim._check_target_at_rightmost("芬") is False
     assert _Verifier.calls == 1
+
+
+def test_pause_default_is_esc() -> None:
+    """默认用 Esc 暂停（用户 2026-12-05 定）：按下 50 毫秒再松，一次鼠标都不点。"""
+    geom = ViewportGeometry.from_16_9(1920, 1080)
+    store = BattleStateStore()
+    store.update_tick(*_make_tick(1, running=True))
+    touch = MockTouch()
+    keyboard = MockInputWin32()
+    prim = ActionPrimitives(
+        touch=touch, input_win32=keyboard, state_store=store, geometry=geom
+    )
+    assert prim.pause_method == "esc"
+    prim._click_pause()
+    assert keyboard.keys == [("down", VK_ESCAPE), ("up", VK_ESCAPE)]
+    assert touch.events == []

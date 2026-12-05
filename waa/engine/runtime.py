@@ -118,6 +118,7 @@ class WaaRuntime:
         levels_path: str | None = None,
         capture_bus: CaptureBus | None = None,
         touch: Any = None,
+        pause_method: str = "esc",
         ocr_service: OcrService | None = None,
         card_detector: CardDetector | None = None,
         hud_detector: HudDetector | None = None,
@@ -129,6 +130,7 @@ class WaaRuntime:
         auto_discover_window: bool = True,
         auto_update_resources: bool = False,
     ) -> None:
+        self._pause_method = pause_method
         self._axes_dir = os.path.abspath(axes_dir) if axes_dir is not None else os.path.join(app_root(), "axes")
         self._levels_path = levels_path if levels_path is not None else LEVELS_PATH
         self._nav_dev_path = os.path.join(app_root(), "out", "nav_dev.json")
@@ -709,6 +711,7 @@ class WaaRuntime:
         verifier = ActionVerifier(card_detector=self._card_detector)
         primitives = ActionPrimitives(
             touch=self._ensure_touch(),
+            pause_method=self._pause_method,
             input_win32=self._input,
             frame_provider=bus,
             state_store=self._state_store,
@@ -1484,6 +1487,7 @@ class WaaRuntime:
             state_store=self._state_store,
             geometry=self._clock_pump.latest_geom(),
             event_bus=self._event_bus,
+            pause_method=self._pause_method,
         )
         try:
             prim._click_pause()

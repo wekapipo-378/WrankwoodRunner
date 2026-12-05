@@ -259,6 +259,7 @@ def _make_wired_scheduler(
         verifier=verifier,
         geometry=pkt.geom,
         event_bus=bus,
+        pause_method="touch",  # 这些用例按触屏点暂停写的；Esc 那条另有专门用例
     )
 
     # Wire select_while_paused to enter bullet time deterministically in offline tests
@@ -1592,6 +1593,7 @@ def test_observe_mode_f5_pause_on_mark_taps_pause(tmp_path: Any) -> None:
         axes_dir=str(tmp_path / "axes"),
         capture_bus=bus,
         touch=touch,
+        pause_method="touch",  # 这条按触屏点暂停写的
         enable_hotkeys=False,
         auto_discover_window=False,
         auto_update_resources=False,

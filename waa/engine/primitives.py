@@ -189,7 +189,7 @@ class ActionPrimitives:
         geometry: ViewportGeometry | None = None,
         refresh_origin_fn: Callable[[ViewportGeometry], ViewportGeometry] | None = None,
         origin_refresh_min_gap_s: float = 0.3,
-        pause_method: str = "touch",
+        pause_method: str = "esc",
         speed_method: str = "key",
         select_pause_mode: str = "hold",
         event_bus: EventBus | None = None,
