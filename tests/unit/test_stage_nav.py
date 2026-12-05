@@ -166,8 +166,33 @@ def test_blocked_hands_stop_without_click():
 # ---- 点完之后 -------------------------------------------------------------
 
 
-def test_no_reaction_is_not_clicked_again():
+def test_settle_no_reaction_retries_three_times_then_stops():
     r = _leaked().play(SETTLE, 30)
+    assert r.hands.clicks == [BLANK_POINT] * 4 and r.code() == "no_reaction"
+    assert r.events.count("retry_click") == 3
+    assert r.nav.clicked == ["结算页点空白"]
+
+
+def test_settle_retry_waits_gap_and_needs_two_fresh_sightings():
+    r = _leaked()
+    while not r.hands.clicks:
+        r.play(SETTLE, 0.3)
+    r.play(SETTLE, 1.2)  # 不到 1.5 秒不补
+    assert len(r.hands.clicks) == 1
+    r.play(BLIND, 0.3).play(SETTLE, 0.3)  # 中间闪一下，只认出 1 次不补
+    assert len(r.hands.clicks) == 1
+    r.play(SETTLE, 0.3)
+    assert len(r.hands.clicks) == 2
+
+
+def test_settle_click_that_works_is_not_retried():
+    r = _leaked().play(SETTLE, 3).play(SETTLE, 0.3).play(BLIND, 2).play(MAP, 2)
+    assert r.hands.clicks == [BLANK_POINT] and r.code() == "on_map"
+    assert "retry_click" not in r.events
+
+
+def test_failed_page_no_reaction_is_not_clicked_again():
+    r = _Run().play(CLEAN, 3).play(FAILED, 30)
     assert r.hands.clicks == [BLANK_POINT] and r.code() == "no_reaction"
 
 

@@ -28,6 +28,8 @@ NO_REACTION_S = 8.0  # 点完还是同一画面
 NEXT_PAGE_S = 20.0  # 点完离开了，但没等到下一个画面
 MOUSE_TOLERANCE_PX = 3
 REFUSE_S = 5.0  # 进关、开始时同一画面连着这么久都不对才停
+RETRY_GAP_S = 1.5  # 结算页点完这么久还在（且刚连续两次认出）才补点；点有效时 0.33 秒就离开
+MAX_RETRIES = 3  # 结算页最多补点几次（用户 2026-12-05 定；结算页出来后约 4~5 秒内点了游戏不理）
 
 
 class NavHands(Protocol):
@@ -67,6 +69,7 @@ class _ClickFlow:
     page_dwell_s: dict[str, float] = {}  # 个别画面要等得更久
     no_reaction_s = NO_REACTION_S
     next_page_s = NEXT_PAGE_S
+    retry_pages: frozenset[str] = frozenset()  # 点了没反应可以补点的画面
 
     def __init__(
         self,
@@ -93,6 +96,10 @@ class _ClickFlow:
         self._pending: str | None = None  # 点过之后还没离开的画面
         self._left_hits = 0
         self._click_at = 0.0
+        self._pending_point: Point | None = None  # 点过的画面坐标，补点用
+        self._last_click_at = 0.0
+        self._retries = 0
+        self._same_hits = 0  # 点过之后连续认出原画面几次
         self._bad_kind: str | None = None  # 连着不对的画面
         self._bad_since = 0.0
 
@@ -146,15 +153,40 @@ class _ClickFlow:
         """点过之后：还在原画面返回 True（继续等），超时返回结果，离开了返回 False。"""
         if self._pending is not None:
             self._left_hits = self._left_hits + 1 if page.kind != self._pending else 0
+            self._same_hits = self._same_hits + 1 if page.kind == self._pending else 0
             if self._left_hits < 2:
                 if t - self._click_at > self.no_reaction_s:
-                    return self._fail("no_reaction", "点完画面没有变化，已停止（没有补点）")
-                return True
+                    retried = f"补点 {self._retries} 次后" if self._retries else "没有补点，"
+                    return self._fail("no_reaction", f"点完画面没有变化，{retried}已停止")
+                return self._maybe_retry(page, t) or True
             self._event("left_page", {"page": self._pending})
             self._pending = None
         if self.clicked and t - self._click_at > self.next_page_s:
             return self._fail("next_page_timeout", "点完一直没走到下一步，已停止")
         return False
+
+    def _maybe_retry(self, page: NavPage, t: float) -> NavResult | None:
+        """只在 ``retry_pages``：上一下点完 ``RETRY_GAP_S`` 还在原画面、刚连续两次认出，才再点 1 下。"""
+        if (
+            page.kind not in self.retry_pages
+            or self._retries >= MAX_RETRIES
+            or self._same_hits < 2
+            or t - self._last_click_at < RETRY_GAP_S
+            or self._pending_point is None
+        ):
+            return None
+        problem = self._hands.problem()
+        if problem is not None:
+            return self._fail("not_ready", f"没有补点：{problem}")
+        self._retries += 1
+        self._last_click_at, self._same_hits = t, 0
+        at = self._hands.click(self._pending_point)
+        moved = not _near(self._hands.mouse(), at)
+        if not moved:
+            self._parked = self._hands.park()
+        data = {"page": page.kind, "n": self._retries, "since_first_s": round(t - self._click_at, 2)}
+        self._event("retry_click", data)
+        return self._fail("user_mouse", "补点的时候鼠标被动了，已停止") if moved else None
 
     def _click_when_steady(self, page: NavPage, done: Decision, t: float) -> NavResult | None:
         if done.action not in self.allowed:
@@ -185,6 +217,7 @@ class _ClickFlow:
         assert done.point is not None
         self.clicked.append(done.action)
         self._pending, self._left_hits, self._click_at = page.kind, 0, t
+        self._pending_point, self._last_click_at, self._retries, self._same_hits = done.point, t, 0, 0
         self._steady = None
         at = self._hands.click(done.point)
         moved = not _near(self._hands.mouse(), at)
@@ -218,6 +251,7 @@ class LeaveBattle(_ClickFlow):
 
     allowed = LEAVE_ACTIONS
     page_dwell_s = {"settle": SETTLE_DWELL_S}
+    retry_pages = frozenset({"settle"})
 
     def __init__(
         self,
