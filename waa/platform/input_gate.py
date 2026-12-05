@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -19,6 +20,52 @@ _INPUT_PRESS = frozenset(
     {"key_down", "press_key", "mouse_down", "mouse_click", "set_cursor", "mouse_move_abs"}
 )
 _INPUT_RELEASE = frozenset({"key_up", "mouse_up"})
+
+
+# ---- 输入记录（只记录，不影响行为）----
+_INPUT_HOOK: Callable[..., None] | None = None
+_INTENT = ""
+_INTENT_LOCK = threading.Lock()
+
+
+def set_input_hook(hook: Callable[..., None] | None) -> None:
+    """装上「每次发出输入就叫一次」的钩子；参数 (发出时刻, 函数名, 参数, 语义)。"""
+    global _INPUT_HOOK
+    _INPUT_HOOK = hook
+
+
+_STATE_HOOK: Callable[..., None] | None = None
+
+
+def set_state_hook(hook: Callable[..., None] | None) -> None:
+    """装上「程序改了自己对运行/暂停的判断就叫一次」的钩子；参数 (时刻, 状态)。"""
+    global _STATE_HOOK
+    _STATE_HOOK = hook
+
+
+def note_state(state: str) -> None:
+    """记一次状态判定（running / paused）：不管有没有发键，账本都要完整。"""
+    hook = _STATE_HOOK
+    if hook is None:
+        return
+    try:
+        hook(time.perf_counter(), state)
+    except Exception:  # 记录失败绝不能影响执行
+        logger.debug("状态记录失败", exc_info=True)
+
+
+def note_next_input(note: str) -> None:
+    """给紧接着发出的那一次输入打上语义标签（暂停 / 继续 / 倍速 / 选中干员 / 点空白）。"""
+    global _INTENT
+    with _INTENT_LOCK:
+        _INTENT = note
+
+
+def _take_intent() -> str:
+    global _INTENT
+    with _INTENT_LOCK:
+        note, _INTENT = _INTENT, ""
+    return note
 
 
 class InputGateClosed(RuntimeError):
@@ -109,8 +156,15 @@ class _Gated:
             with gate._lock:
                 if is_press and gate._closed:
                     raise InputGateClosed(f"F8 急停后不再发送 {name}")
+                sent_at = time.perf_counter()
                 result = attr(*args, **kwargs)
                 gate._note(target, name, args, kwargs)
+                hook = _INPUT_HOOK
+                if hook is not None and is_press:
+                    try:
+                        hook(sent_at, name, args, _take_intent())
+                    except Exception:  # 记录失败绝不能影响发键
+                        logger.debug("输入记录失败", exc_info=True)
                 return result
 
         return call

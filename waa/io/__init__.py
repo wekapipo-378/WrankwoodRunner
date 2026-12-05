@@ -8,7 +8,7 @@ from .json_store import (
     parse_axis_json,
     save_axis_json,
 )
-from .run_recorder import CLOCK_FIELDS, PAUSE_FIELDS, RunRecorder
+from .run_recorder import CLOCK_FIELDS, INPUT_FIELDS, PAUSE_FIELDS, RunRecorder
 from .xlsx_adapter import export_report_xlsx, import_waa_xlsx
 
 __all__ = [
@@ -21,6 +21,7 @@ __all__ = [
     "import_waa_xlsx",
     "export_report_xlsx",
     "CLOCK_FIELDS",
+    "INPUT_FIELDS",
     "PAUSE_FIELDS",
     "RunRecorder",
 ]

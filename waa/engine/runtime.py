@@ -40,7 +40,7 @@ from waa.perception import (
     StageDetector,
     clear_map_cache,
 )
-from waa.perception.nav_detector import NavDetector, ocr_lines
+from waa.perception.nav_detector import NavDetector
 from waa.platform import (
     CaptureBus,
     GlobalHotkeyManager,
@@ -51,7 +51,7 @@ from waa.platform import (
     input_win32,
     is_foreground,
 )
-from waa.platform.input_gate import InputGate
+from waa.platform.input_gate import InputGate, set_input_hook, set_state_hook
 from waa.platform.timing import HighResTimer, hybrid_sleep
 from waa.resources.manager import LEVELS_PATH, ResourceManager
 
@@ -65,6 +65,7 @@ from .nav_config import (
     read_nav_config,
     write_nav_config,
 )
+from .nav_flow import ENTER, entry_for, run_flow
 from .nav_hands import WinHands
 from .nav_loop import (
     NavLoop,
@@ -79,10 +80,14 @@ from .primitives import ActionPrimitives
 from .recorder import AxisRecorder
 from .scheduler import AxisScheduler
 from .selftest import run_runtime_selftest
+from .stage_nav import NavResult
 from .state_store import BattleStateStore
 from .verifier import ActionVerifier
 
 logger = logging.getLogger("waa.engine.runtime")
+
+# 移动类输入不改变游戏时间，记录里只要「按下」，不要这些噪音
+_MOVE_ONLY_INPUTS = frozenset({"touch_move", "mouse_move", "set_cursor", "move_to"})
 
 VK_V = 0x56  # 游戏里「放弃行动」的快捷键
 
@@ -163,6 +168,7 @@ class WaaRuntime:
         self._scheduler: AxisScheduler | None = None
         self._run_thread: threading.Thread | None = None
         self._nav_loop: NavLoop | None = None
+        self._nav_walking = threading.Event()  # 正在按节点表点画面（起跑、回编队）
         self._round_no: int | None = None  # 自动重开第几把，网页状态栏显示
         # F8 急停：所有点击、按键都从闸门过；按 F8 关闸后直接退出整个 WAA
         self._gate = InputGate()
@@ -286,18 +292,18 @@ class WaaRuntime:
             logger.info("Global hotkeys disabled (%r)", exc)
 
     def _nav_blocks_hotkey(self, key: str, what: str) -> bool:
-        """自动重开的导航期（循环在跑、但不在战斗中）F5 / F6 只写一行日志。
+        """只有「程序正在按节点表点画面」时拦 F5 / F6（用户 2026-12-05 定）。
 
-        战斗中要两样都满足：调度器还在打这一把，且画面上当下看得到战斗界面。
-        结算后调度器要 3 秒才认定离开战斗，这 3 秒也要拦。
+        进图、战斗中、等结算都放行——这些时候按 F5 记帧、按 F6 暂停是正常的。
+        真正不能按的是程序在连点画面的时候：那时候暂停游戏会让后面的点击落到别的画面上。
         """
         with self._lock:
             nav, t = self._nav_loop, self._run_thread
         if nav is None or t is None or not t.is_alive():
             return False
-        if nav.in_battle and self._state_store.clock().in_battle:
+        if not self._nav_walking.is_set():
             return False
-        logger.info("导航中，%s（%s）不生效", key, what)
+        logger.info("正在点画面，%s（%s）不生效", key, what)
         return True
 
     def _on_hotkey_f5(self) -> None:
@@ -531,12 +537,22 @@ class WaaRuntime:
     def calibrate_clock(
         self, frame: int | None = None, offset: int | None = None, mode: str | None = None
     ) -> None:
-        self._clock_pump.calibrate(
-            frame=frame, offset=offset, mode=mode, doc=self._doc, allow_mode_switch=not self.is_running
-        )
+        """校准；``mode`` 也可以轴运行中切（用户 2026-12-05 定）。
+
+        切模式会建新时钟对象，所以切完要把新对象交给调度器（``rebind_clock``），
+        否则调度器手里那份旧对象没人喂数据，帧号会冻住。帧号按当前值继承，不归零。
+        """
+        self._clock_pump.calibrate(frame=frame, offset=offset, mode=mode, doc=self._doc)
         with self._lock:
             scheduler, running = self._scheduler, self.is_running
         if running and scheduler is not None:
+            if mode is not None:
+                logger.info(
+                    "轴运行中切换时钟模式：%s，继承当前帧号 %d",
+                    mode,
+                    self._clock_pump.clock_snapshot().frame,
+                )
+                scheduler.rebind_clock(self._clock_pump.clock)
             scheduler.refresh_rate_events()
 
     def _ensure_touch(self) -> Any:
@@ -725,7 +741,52 @@ class WaaRuntime:
         self._clock_pump.set_clock_tick_callback(
             lambda clk: None if recorder.closed else recorder.record_clock_row(clk)
         )
+        set_input_hook(self._input_hook(recorder))
+        set_state_hook(self._state_hook(recorder))
         return scheduler, primitives, recorder, unsub
+
+    def _state_hook(self, recorder: RunRecorder) -> Callable[..., None]:
+        """程序改了自己对「运行 / 暂停」的判断时记一行：只记录，不影响执行。"""
+
+        def hook(at: float, state: str) -> None:
+            snap = self._clock_pump.clock_snapshot()
+            recorder.record_input_row(
+                sample_ts=at,
+                wall=datetime.now().isoformat(timespec="milliseconds"),
+                call="state",
+                detail="",
+                intent=state,
+                frame=int(snap.frame),
+                speed_m=float(snap.speed_m),
+                bullet=bool(snap.bullet),
+                running=snap.running,
+                phase=self._state_store.snapshot().phase,
+            )
+
+        return hook
+
+    def _input_hook(self, recorder: RunRecorder) -> Callable[..., None]:
+        """每发一次输入记一行到 input.csv：只记录，不影响发键（钩子里出错也吞掉）。"""
+
+        def hook(sent_at: float, name: str, args: tuple[Any, ...], intent: str) -> None:
+            if name in _MOVE_ONLY_INPUTS:  # 移动不改变游戏时间，只添噪音
+                return
+            snap = self._clock_pump.clock_snapshot()
+            detail = ",".join(str(a) for a in args[:2]) if args else ""
+            recorder.record_input_row(
+                sample_ts=sent_at,
+                wall=datetime.now().isoformat(timespec="milliseconds"),
+                call=name,
+                detail=detail,
+                intent=intent,
+                frame=int(snap.frame),
+                speed_m=float(snap.speed_m),
+                bullet=bool(snap.bullet),
+                running=snap.running,
+                phase=self._state_store.snapshot().phase,
+            )
+
+        return hook
 
     def _finish_round(
         self, scheduler: AxisScheduler, recorder: RunRecorder, unsub: Any
@@ -977,13 +1038,48 @@ class WaaRuntime:
             return None if ep is None else ep.state
 
         assert nav.target is not None
+
+        def focus() -> str | None:
+            if is_foreground(pump.hwnd):
+                return None
+            return (
+                None
+                if focus_window(pump.hwnd)
+                else "切不到游戏窗口（游戏没法切到前台）"
+            )
+
+        # 网页点「开始运行」时前台是浏览器：切前台要在走画面之前做，不然一动鼠标就报不在前台
+        problem = focus()
+        if problem is not None:
+            logger.error("自动重开起跑失败：%s，没有点任何东西", problem)
+            self._state_store.set_error(f"自动重开起跑失败：{problem}，没有点任何东西")
+            self._state_store.set_phase("起跑失败")
+            nav.request_stop(f"起跑失败：{problem}")
+            return False
+
+        walked = self._walk_to_squad(
+            nav,
+            look=look,
+            hands=hands,
+            capture=lambda: "没有抓屏" if bus is None else capture_problem(bus),
+            stopped=lambda: nav.stopped or scheduler.stop_event.is_set(),
+        )
+        if walked is not None and not walked.ok:
+            if nav.stopped or scheduler.stop_event.is_set():
+                return False
+            msg = f"自动重开起跑失败：{walked.message}"
+            logger.error(msg)
+            self._state_store.set_error(msg)
+            self._state_store.set_phase("起跑失败")
+            nav.request_stop(f"起跑失败：{walked.message}")
+            return False
+        if walked is not None:
+            logger.info("自动重开：%s", walked.message)
         self._state_store.set_phase("自动重开：编队点开始行动")
         result = start_from_squad(
             nav.target,
             hands,
-            focus=lambda: None
-            if is_foreground(pump.hwnd) or focus_window(pump.hwnd)
-            else "切不到游戏窗口（游戏没法切到前台）",
+            focus=focus,
             look=look,
             capture=lambda: "没有抓屏" if bus is None else capture_problem(bus),
             stopped=lambda: nav.stopped or scheduler.stop_event.is_set(),
@@ -1007,6 +1103,52 @@ class WaaRuntime:
             self._event_bus.publish("enter_battle_failed", reason=result.code, message=msg)
         nav.request_stop(f"进图失败：{result.message}")
         return False
+
+    def _walk_to_squad(
+        self,
+        nav: NavLoop,
+        *,
+        look: Callable[[], Any],
+        hands: WinHands,
+        capture: Callable[[], str | None],
+        stopped: Callable[[], bool],
+    ) -> NavResult | None:
+        """起跑时不一定在编队页：地图、详情先走节点表走到编队。
+
+        ``None`` = 什么都不用做（本来就在编队，或者还没有画面）；拿到结果 = 走完了或者走不了。
+        起跑只接编队、地图、详情；失败页、结算页、战斗中一律不接（用户 2026-12-05 定）。
+        """
+        page = look()
+        if page is None:
+            return None  # 还没有画面：交给进图那一步自己等
+        start = entry_for(page)
+        if start is None:
+            return NavResult(
+                False,
+                "bad_start",
+                f"当前画面是「{page.kind}」，起跑只接蓝色演习编队、地图、详情，"
+                "先走到这三个画面之一再点开始",
+            )
+        if not start:
+            return None
+        assert nav.target is not None
+        logger.info("自动重开起跑：当前画面是「%s」，先走到编队", page.kind)
+        self._state_store.set_phase("自动重开：先走到编队")
+        self._nav_walking.set()  # 这段在连点画面：F5 / F6 先不生效
+        try:
+            return run_flow(
+                ENTER,
+                start[0],
+                nav.target,
+                hands,
+                look=look,
+                capture=capture,
+                stopped=stopped,
+                on_event=lambda name, data: logger.info("自动重开起跑：%s %s", name, data),
+                sleep=nav.stop_event.wait,
+            )
+        finally:
+            self._nav_walking.clear()
 
     def _nav_hands(self, nav: NavLoop) -> WinHands:
         return WinHands(
@@ -1059,25 +1201,27 @@ class WaaRuntime:
         """判出失败后：回编队，到蓝色演习编队；到了返回 True（接着打下一把）。"""
         bus = self._clock_pump.capture_bus
         detector = NavDetector()
-        ocr = ocr_lines(self._ocr_service)  # 详情页读关卡名
-
         def look() -> Any:
             pkt = bus.latest() if bus is not None else None
-            return None if pkt is None or pkt.bgr is None else detector.detect(pkt.bgr, ocr=ocr)
+            return None if pkt is None or pkt.bgr is None else detector.detect(pkt.bgr)
 
         assert nav.target is not None
         self._state_store.set_phase("自动重开：回编队")
         logger.info("自动重开：任务失败，回到蓝色演习编队")
-        result = back_to_squad(
-            nav.target,
-            self._nav_hands(nav),
-            tracker=nav.tracker,
-            look=look,
-            capture=lambda: "没有抓屏" if bus is None else capture_problem(bus),
-            stopped=lambda: nav.stopped,
-            on_event=lambda name, data: logger.info("自动重开回编队：%s %s", name, data),
-            sleep=nav.stop_event.wait,  # 按停止立刻醒
-        )
+        self._nav_walking.set()  # 这段在连点画面：F5 / F6 先不生效
+        try:
+            result = back_to_squad(
+                nav.target,
+                self._nav_hands(nav),
+                tracker=nav.tracker,
+                look=look,
+                capture=lambda: "没有抓屏" if bus is None else capture_problem(bus),
+                stopped=lambda: nav.stopped,
+                on_event=lambda name, data: logger.info("自动重开回编队：%s %s", name, data),
+                sleep=nav.stop_event.wait,  # 按停止立刻醒
+            )
+        finally:
+            self._nav_walking.clear()
         if result.ok and result.code == "on_squad":
             logger.info("自动重开：%s，准备下一把", result.message)
             self._state_store.set_phase("自动重开：已到编队，准备下一把")

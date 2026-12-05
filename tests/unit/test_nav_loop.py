@@ -96,6 +96,9 @@ def test_navloop_finish_round_logs(caplog: pytest.LogCaptureFixture) -> None:
 class _FakeBus:
     hwnd = 1
 
+    def latest(self) -> None:
+        return None
+
 
 def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[WaaRuntime, list[Any]]:
     rt = WaaRuntime(
@@ -667,19 +670,25 @@ def _hotkey_runtime(
     return rt, hits
 
 
-def test_f5_f6_blocked_while_navigating(
+def test_f5_f6_blocked_only_while_clicking_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """只有程序在连点画面时才拦（用户 2026-12-05 定）。"""
     rt, hits = _hotkey_runtime(tmp_path, monkeypatch)
     t, gate = _alive_thread()
     rt._run_thread, rt._nav_loop = t, _nav()  # type: ignore[assignment]
+    rt._nav_walking.set()
     with caplog.at_level(logging.INFO):
         rt._on_hotkey_f5()
         rt._on_hotkey_f6()
     assert hits == []
-    lines = [r.getMessage() for r in caplog.records if "导航中" in r.getMessage()]
+    lines = [r.getMessage() for r in caplog.records if "正在点画面" in r.getMessage()]
     assert len(lines) == 2
     assert "F5" in lines[0] and "F6" in lines[1]
+    rt._nav_walking.clear()
+    rt._on_hotkey_f5()
+    rt._on_hotkey_f6()
+    assert hits == ["F5", "F6"]
     gate.set()
     t.join(1)
 
@@ -711,21 +720,19 @@ def test_f5_f6_unchanged_without_loop(tmp_path: Path, monkeypatch: pytest.Monkey
     assert hits == ["F5", "F6", "F5"]
 
 
-def test_f5_f6_blocked_once_screen_leaves_battle(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_f5_f6_work_until_battle_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """结算后调度器要 3 秒才认定离开战斗；这 3 秒里画面已不是战斗，F5 / F6 也要拦。"""
+    """结算后调度器要 3 秒才认定离开战斗：这 3 秒画面已不是战斗，但还在这一把里，照常放行。"""
     rt, hits = _hotkey_runtime(tmp_path, monkeypatch)
     t, gate = _alive_thread()
     nav = _nav()
     nav.set_in_battle(True)  # 调度器还没退出
     _screen_in_battle(rt, monkeypatch, False)
     rt._run_thread, rt._nav_loop = t, nav  # type: ignore[assignment]
-    with caplog.at_level(logging.INFO):
-        rt._on_hotkey_f5()
-        rt._on_hotkey_f6()
-    assert hits == []
-    assert caplog.text.count("导航中") == 2
+    rt._on_hotkey_f5()
+    rt._on_hotkey_f6()
+    assert hits == ["F5", "F6"]
     gate.set()
     t.join(1)
 
@@ -1186,6 +1193,12 @@ def _nav_worker(
     rt._run_worker(sch, object(), doc, None, object(), None, nav)  # type: ignore[arg-type]
     ran.append(f"error={rt._state_store.snapshot().error or '-'}")
     return nav, sch, ran
+
+
+@pytest.fixture(autouse=True)
+def _game_in_foreground(monkeypatch: pytest.MonkeyPatch) -> None:
+    """单元测试里没有真窗口：起跑要切前台，一律当成已经切好了。"""
+    monkeypatch.setattr("waa.engine.runtime.is_foreground", lambda _hwnd: True)
 
 
 def test_nav_worker_uses_new_squad_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1694,3 +1707,125 @@ def test_prepare_round_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert order == ["switch_clock", "preload", "primitives", "recorder", "scheduler", "entry_pause"]
     assert got["cb"] == prim.tap_entry_pause
     assert sch.clock is pump.clock
+
+
+def test_walk_to_squad_rejects_failed_page(tmp_path: Path) -> None:
+    from waa.engine.nav_policy import Target
+    from waa.perception.nav_detector import NavPage
+
+    rt = _bare_runtime(tmp_path)
+    nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
+    got = rt._walk_to_squad(
+        nav,
+        look=lambda: NavPage("failed"),
+        hands=None,
+        capture=lambda: None,
+        stopped=lambda: False,
+    )
+    assert got is not None and not got.ok and got.code == "bad_start"
+    assert "起跑只接" in got.message
+
+
+def test_walk_to_squad_passes_when_already_on_squad(tmp_path: Path) -> None:
+    from waa.engine.nav_policy import Target
+    from waa.perception.nav_detector import NavPage
+
+    rt = _bare_runtime(tmp_path)
+    nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
+    got = rt._walk_to_squad(
+        nav,
+        look=lambda: NavPage("squad", squad_mode="practice"),
+        hands=None,
+        capture=lambda: None,
+        stopped=lambda: False,
+    )
+    assert got is None
+
+
+def test_walk_to_squad_walks_from_map(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from waa.engine.nav_policy import Target
+    from waa.engine.stage_nav import NavResult
+    from waa.perception.nav_detector import MapNode, NavPage
+
+    called: list[tuple[Any, ...]] = []
+
+    def fake_flow(*a: Any, **_k: Any) -> Any:
+        called.append(a)
+        return NavResult(True, "on_squad", "到「蓝色演习编队」了")
+
+    monkeypatch.setattr("waa.engine.runtime.run_flow", fake_flow)
+    rt = _bare_runtime(tmp_path)
+    nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
+    got = rt._walk_to_squad(
+        nav,
+        look=lambda: NavPage("map", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),)),
+        hands=object(),
+        capture=lambda: None,
+        stopped=lambda: False,
+    )
+    assert got is not None and got.ok
+    assert called and called[0][1] == "map"  # 从「地图」那个节点起步
+
+
+def test_input_hook_records_rows(tmp_path: Path) -> None:
+    """每发一次输入记一行：调用名、坐标、语义、当时的帧号和速度。"""
+    from waa.io import RunRecorder
+    from waa.platform.input_gate import note_next_input, set_input_hook
+
+    rt = _bare_runtime(tmp_path)
+    rec = RunRecorder(run_dir=str(tmp_path / "run"))
+    hook = rt._input_hook(rec)
+    note_next_input("暂停")
+    hook(12.5, "touch_down", (960, 540), "暂停")
+    set_input_hook(None)
+    rec.close()
+    import csv as _csv
+
+    rows = list(_csv.DictReader(open(rec.input_path, encoding="utf-8-sig")))
+    assert len(rows) == 1
+    assert rows[0]["call"] == "touch_down"
+    assert rows[0]["detail"] == "960,540"
+    assert rows[0]["intent"] == "暂停"
+    assert rows[0]["sample_ts"] == "12.5"
+
+
+def test_gate_calls_input_hook_on_press_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """闸门只在「按下」那次叫钩子，松开不叫。"""
+    import waa.platform.input_gate as ig
+
+    seen: list[tuple[str, str]] = []
+
+    class _Dev:
+        def touch_down(self, x: int, y: int) -> None:
+            pass
+
+        def touch_up(self, x: int, y: int) -> None:
+            pass
+
+    ig.set_input_hook(lambda _t, name, _a, intent: seen.append((name, intent)))
+    gate = ig.InputGate()
+    dev = gate.touch(_Dev())
+    ig.note_next_input("暂停")
+    dev.touch_down(1, 2)
+    dev.touch_up(1, 2)
+    ig.set_input_hook(None)
+    assert seen == [("touch_down", "暂停")]
+
+
+def test_state_hook_records_state_rows(tmp_path: Path) -> None:
+    """程序改自己对「运行 / 暂停」的判断时记一行，不管有没有发键。"""
+    import csv as _csv
+
+    from waa.io import RunRecorder
+    from waa.platform.input_gate import note_state, set_state_hook
+
+    rt = _bare_runtime(tmp_path)
+    rec = RunRecorder(run_dir=str(tmp_path / "run2"))
+    set_state_hook(rt._state_hook(rec))
+    note_state("running")
+    note_state("paused")
+    set_state_hook(None)
+    rec.close()
+    rows = list(_csv.DictReader(open(rec.input_path, encoding="utf-8-sig")))
+    assert [r["intent"] for r in rows] == ["running", "paused"]
+    assert all(r["call"] == "state" for r in rows)

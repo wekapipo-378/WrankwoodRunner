@@ -13,6 +13,19 @@ from waa.domain.events import RuntimeEvent
 from waa.domain.state import ClockSnapshot
 from waa.paths import app_root
 
+INPUT_FIELDS: tuple[str, ...] = (
+    "sample_ts",  # perf_counter，和 clock.csv 的 sample_ts 同一个时钟
+    "wall",  # 给人看的时间
+    "call",  # 发的是什么：touch_down / key_down / mouse_click ...
+    "detail",  # 参数摘要：坐标或键码
+    "intent",  # 语义：暂停 / 继续 / 倍速 / 选中干员 / 点空白（没标的留空）
+    "frame",  # 发出去那一刻记下的帧号
+    "speed_m",
+    "bullet",
+    "running",
+    "phase",
+)
+
 CLOCK_FIELDS: tuple[str, ...] = (
     "sample_ts",
     "pkt_seq",
@@ -76,6 +89,7 @@ class RunRecorder:
         self.events_path = os.path.join(self.run_dir, "events.jsonl")
         self.clock_path = os.path.join(self.run_dir, "clock.csv")
         self.pause_log_path = os.path.join(self.run_dir, "pause_log.csv")
+        self.input_path = os.path.join(self.run_dir, "input.csv")
 
         self._auto_flush = auto_flush
         self._lock = threading.Lock()
@@ -86,6 +100,8 @@ class RunRecorder:
         self._clock_writer: csv.DictWriter[str] | None = None
         self._pause_fh: TextIO | None = None
         self._pause_writer: csv.DictWriter[str] | None = None
+        self._input_fh: TextIO | None = None
+        self._input_writer: csv.DictWriter[str] | None = None
 
         os.makedirs(self.run_dir, exist_ok=True)
 
@@ -158,6 +174,43 @@ class RunRecorder:
             if self._auto_flush:
                 fh.flush()
 
+    def record_input_row(
+        self,
+        *,
+        sample_ts: float,
+        call: str,
+        detail: str = "",
+        intent: str = "",
+        frame: int | None = None,
+        speed_m: float | None = None,
+        bullet: bool | None = None,
+        running: bool | None = None,
+        phase: str = "",
+        wall: str = "",
+    ) -> None:
+        """Append one "我们发出去的那一下输入" row to `input.csv`（只记录，不影响行为）。"""
+        row: dict[str, Any] = {
+            "sample_ts": round(float(sample_ts), 6),
+            "wall": wall,
+            "call": call,
+            "detail": detail,
+            "intent": intent,
+            "frame": "" if frame is None else int(frame),
+            "speed_m": "" if speed_m is None else round(float(speed_m), 2),
+            "bullet": "" if bullet is None else bool(bullet),
+            "running": "" if running is None else bool(running),
+            "phase": phase,
+        }
+        with self._lock:
+            if self._closed:
+                return
+            fh, writer = self._ensure_csv(
+                self.input_path, INPUT_FIELDS, "_input_fh", "_input_writer"
+            )
+            writer.writerow(row)
+            if self._auto_flush:
+                fh.flush()
+
     def record_pause_sample(
         self,
         *,
@@ -207,7 +260,7 @@ class RunRecorder:
             if self._closed:
                 return
             self._closed = True
-            for attr in ("_events_fh", "_clock_fh", "_pause_fh"):
+            for attr in ("_events_fh", "_clock_fh", "_pause_fh", "_input_fh"):
                 fh = getattr(self, attr)
                 if fh is not None:
                     try:
@@ -217,6 +270,7 @@ class RunRecorder:
                     setattr(self, attr, None)
             self._clock_writer = None
             self._pause_writer = None
+            self._input_writer = None
 
     def __enter__(self) -> RunRecorder:
         return self

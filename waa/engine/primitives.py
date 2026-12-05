@@ -25,6 +25,7 @@ from waa.domain.axis import parse_direction
 from waa.domain.geometry import REF_HEIGHT, REF_WIDTH, ViewportGeometry
 from waa.domain.state import DeployedUnit, FramePacket
 from waa.platform import input_win32 as _default_input_win32
+from waa.platform.input_gate import note_next_input, note_state
 from waa.platform.timing import hybrid_sleep
 
 from .event_bus import EventBus
@@ -91,6 +92,7 @@ SKILL_KEY: int = 0x45  # E
 RETREAT_KEY: int = 0x51  # Q
 VK_ESCAPE: int = 0x1B
 VK_SPACE: int = 0x20
+VK_D: int = 0x44  # 倍速键
 
 
 class StopRequested(RuntimeError):
@@ -188,6 +190,7 @@ class ActionPrimitives:
         refresh_origin_fn: Callable[[ViewportGeometry], ViewportGeometry] | None = None,
         origin_refresh_min_gap_s: float = 0.3,
         pause_method: str = "touch",
+        speed_method: str = "key",
         select_pause_mode: str = "hold",
         event_bus: EventBus | None = None,
         on_manual_pause: Callable[[], float | None] | None = None,
@@ -215,10 +218,12 @@ class ActionPrimitives:
         self._last_origin_refresh_mono: float = 0.0
 
         self.pause_method: str = pause_method
+        self.speed_method: str = speed_method
         self.select_pause_mode: str = select_pause_mode
         self.speed_override: int | None = None
 
         self.paused: bool = True
+        self._noted_state = ""
         self._paused_at: float = 0.0
         self._last_running: bool | None = None
         self._esc_held: bool = False
@@ -381,6 +386,19 @@ class ActionPrimitives:
             seq = self.state_store.clock().pkt_seq
             self.state_store.wait_clock_seq(seq + 1, timeout_s=min(0.008, remaining))
 
+    def _wait_speed_state(self, want: int, timeout_s: float = 0.15) -> bool:
+        """等 HUD 上的倍速变成 ``want``；和暂停一样：每帧看一眼，最多等 0.15 秒。"""
+        deadline = time.perf_counter() + max(0.0, float(timeout_s))
+        while True:
+            m = self._current_speed_m()
+            if m is not None and abs(m - want) < 0.5:
+                return True
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0.0:
+                return False
+            seq = self.state_store.clock().pkt_seq
+            self.state_store.wait_clock_seq(seq + 1, timeout_s=min(0.008, remaining))
+
     def _wait_bullet(self, want: bool, timeout_s: float = 0.6) -> bool:
         deadline = time.perf_counter() + max(0.0, float(timeout_s))
         state: bool | None = None
@@ -425,11 +443,16 @@ class ActionPrimitives:
     def tap_esc(self) -> None:
         self._press_vk(VK_ESCAPE, hold_s=0.05)
 
+    def tap_speed(self) -> None:
+        """按 D 切倍速：和 Esc 暂停一样的手法（按下、按住 50 毫秒、松开）。"""
+        self._press_vk(VK_D, hold_s=0.05)
+
     def tap_space(self, *, hold_s: float = 0.008) -> None:
         """Send Space (AFA pauseBattle key) once without confirmation."""
         self._press_vk(VK_SPACE, hold_s=float(hold_s))
         self.paused = True
         self._paused_at = time.monotonic()
+        self._note_state("paused")
 
     def tap_entry_pause(self) -> None:
         """开局抢暂停专用：按一次 Esc、按住 50ms，不确认、不补按（同 main 的 quick_pause）。
@@ -441,6 +464,7 @@ class ActionPrimitives:
         self._press_vk(VK_ESCAPE, hold_s=0.05)
         self.paused = True
         self._paused_at = time.monotonic()
+        self._note_state("paused")
         logger.info("开局抢暂停按键：Esc 按住 50ms，key_down=%.4f", t_down)
 
     def _click_pause(self) -> None:
@@ -449,10 +473,18 @@ class ActionPrimitives:
             return
         self.touch.tap(*self.ui_top_to_screen(*PAUSE_RATIO))
 
+    def _note_state(self, state: str) -> None:
+        """程序对「运行 / 暂停」的判断变了就记一行；同一个状态连着记只留一次。"""
+        if getattr(self, "_noted_state", "") == state:
+            return
+        self._noted_state = state
+        note_state(state)
+
     def mark_paused_trusted(self) -> None:
         """Record a freshly confirmed pause timestamp for the ``PAUSE_TRUST_S`` window."""
         self.paused = True
         self._paused_at = time.monotonic()
+        self._note_state("paused")
 
     def pause_immediate(self) -> bool:
         """Pause immediately while honoring ``PAUSE_TRUST_S`` to avoid visual-lag double toggle."""
@@ -467,6 +499,7 @@ class ActionPrimitives:
             self.mark_paused_trusted()
             return True
 
+        note_next_input("暂停")
         self._click_pause()
         if self._wait_pause_state(False, 0.2):
             self.mark_paused_trusted()
@@ -491,6 +524,7 @@ class ActionPrimitives:
             if not running:
                 self.mark_paused_trusted()
                 return True
+            note_next_input("暂停")
             self._click_pause()
             if self._wait_pause_state(False, 0.15):
                 self.mark_paused_trusted()
@@ -513,16 +547,20 @@ class ActionPrimitives:
             if running:
                 self.paused = False
                 self._paused_at = 0.0
+                self._note_state("running")
                 return True
+            note_next_input("继续")
             self._click_pause()
             if self._wait_pause_state(True, 0.15):
                 self.paused = False
                 self._paused_at = 0.0
+                self._note_state("running")
                 return True
 
         if self._advancing():
             self.paused = False
             self._paused_at = 0.0
+            self._note_state("running")
             return True
         logger.warning("resume failed: battle still appears to be paused")
         return False
@@ -544,16 +582,17 @@ class ActionPrimitives:
             if cur is not None and abs(cur - want) < 0.5:
                 self.speed_override = want
                 return True
-            self.touch.click(*self.ui_top_to_screen(*SPEED_BUTTON_RATIO), hold_ms=30)
-            # 最多等 0.4 秒，看到目标倍速就走：开局 2 倍速下干等 0.4 秒会错过第一个动作的提前量
-            deadline = time.perf_counter() + 0.4
-            while time.perf_counter() < deadline:
-                m = self._current_speed_m()
-                if m is not None and abs(m - want) < 0.5:
-                    break
-                hybrid_sleep(0.01)
+            note_next_input(f"倍速→{want}")
+            if self.speed_method == "key":
+                self.tap_speed()
+            else:
+                self.touch.click(*self.ui_top_to_screen(*SPEED_BUTTON_RATIO), hold_ms=30)
+            # 和暂停一样：不等固定时长，看到 HUD 变成目标倍速就走（最多 0.15 秒），没变再按一次
+            if self._wait_speed_state(want, 0.15):
+                self.speed_override = want
+                return True
             logger.debug(
-                "ensure_speed click %d: before=%s after=%s target=%d",
+                "ensure_speed 第 %d 次没生效：before=%s after=%s target=%d",
                 attempt + 1,
                 cur,
                 self._current_speed_m(),
@@ -738,8 +777,10 @@ class ActionPrimitives:
                     return True
                 since_ts = self._sample_ts()
                 if step == "exit":
+                    note_next_input("点空白（出子弹时间）")
                     self._click_exit_bullet_point()
                 else:
+                    note_next_input("点卡（出子弹时间）")
                     if not fixed:
                         now_pt, _now_card = self._rightmost_card_screen()
                         if now_pt is not None:
@@ -784,6 +825,8 @@ class ActionPrimitives:
             if require_bullet and self.bullet_state() is not True:
                 return self.current_frame() - before
 
+            note_next_input("步进：继续")
+            self._note_state("running")
             self.touch.tap(*self.ui_top_to_screen(*PAUSE_LEFT_RATIO))
             wait_deadline = time.perf_counter() + fallback
             while time.perf_counter() < wait_deadline:
@@ -793,7 +836,9 @@ class ActionPrimitives:
                 hybrid_sleep(min(0.004, max(0.0, remaining)))
 
             seq_before_settle = self.state_store.clock().pkt_seq
+            note_next_input("步进：暂停")
             self.touch.tap(*self.ui_top_to_screen(*PAUSE_RIGHT_RATIO))
+            self._note_state("paused")
             hybrid_sleep(BULLET_PAUSE_SETTLE)
             self.state_store.wait_clock_seq(seq_before_settle + 1, timeout_s=0.12)
 
@@ -1042,6 +1087,8 @@ class ActionPrimitives:
 
         left = self.ui_top_to_screen(*PAUSE_LEFT_RATIO)
         right = self.ui_top_to_screen(*PAUSE_RIGHT_RATIO)
+        note_next_input("选中干员（进子弹时间）")
+        self._note_state("running")
         self.touch.tap(*left)
         self.touch.tap(*target)
 
@@ -1066,6 +1113,7 @@ class ActionPrimitives:
         else:
             raise ValueError(f"Unknown pause_mode: {mode!r}")
 
+        self._note_state("paused")  # 选完卡回到暂停
         hybrid_sleep(CLICK_DELAY)
 
     def send_action_key(
