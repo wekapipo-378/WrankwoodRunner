@@ -45,8 +45,9 @@ const runStatus = computed(() => {
     return { text: '已暂停', dot: 'bg-[#d9a441]', textCls: 'text-[#b58325]' }
   }
   if (runtime.running) {
+    const head = runtime.round != null ? `第 ${runtime.round} 把` : '运行中'
     const label =
-      runtime.phase && runtime.phase !== 'idle' ? `运行中 · ${runtime.phase}` : '运行中'
+      runtime.phase && runtime.phase !== 'idle' ? `${head} · ${runtime.phase}` : head
     return { text: label, dot: 'bg-[#4fb3a0] animate-pulse', textCls: 'text-[#2e8f7e]' }
   }
   if (runtime.recording) {

@@ -161,6 +161,7 @@ export interface RuntimeStatePayload {
   manual_paused: boolean
   recording?: boolean
   recorded_count?: number
+  round?: number | null
   clock: ClockSnapshot
   hud: HudSnapshot
   ocr: OcrSnapshot

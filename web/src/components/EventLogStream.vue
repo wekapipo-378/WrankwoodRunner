@@ -394,6 +394,37 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
         text: typeof d.message === 'string' && d.message.trim() ? d.message.trim() : '游戏资源已更新',
       }
 
+    case 'battle_start':
+      return {
+        tag: '[开局]',
+        tagCls: 'text-[#2e8f7e]',
+        text: '看到开局帧，开始按轴执行',
+      }
+
+    case 'action_retry': {
+      const unit = typeof d.unit === 'string' && d.unit ? `${d.unit}：` : ''
+      return {
+        tag: '[执行]',
+        tagCls: 'text-[#c28b27]',
+        text: `${unit}${sanitizeValue(d.message) || '这一步暂时做不了'}`,
+      }
+    }
+
+    case 'abandon_requested':
+      return {
+        tag: '[放弃]',
+        tagCls: 'text-[#c28b27]',
+        text: sanitizeValue(d.message) || '放弃这一把',
+      }
+
+    case 'enter_battle_failed':
+    case 'run_aborted':
+      return {
+        tag: '[停下]',
+        tagCls: 'text-[#c96f6f]',
+        text: sanitizeValue(d.message) || '已停下',
+      }
+
     case 'error':
       return {
         tag: '[异常]',

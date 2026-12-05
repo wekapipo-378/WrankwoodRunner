@@ -658,6 +658,7 @@ def test_waa_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
             "resources",
             "recording",
             "recorded_count",
+            "round",
         }
         assert set(state0.keys()) == expected_state_keys
         assert state0["game_window_found"] is False

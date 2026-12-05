@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ExecuteStatusCard from './components/ExecuteStatusCard.vue'
+import UsageGuideCard from './components/UsageGuideCard.vue'
 import AxisEditorPanel from './components/AxisEditorPanel.vue'
 import TacticalMapCanvas from './components/TacticalMapCanvas.vue'
 import EventLogStream from './components/EventLogStream.vue'
@@ -181,6 +182,7 @@ onBeforeUnmount(() => {
         <AxisEditorPanel v-else />
 
         <EventLogStream />
+        <UsageGuideCard />
       </div>
 
       <!-- Tab 2: 轴与导入 (仅管轴文件、新建、保存与导入导出) -->

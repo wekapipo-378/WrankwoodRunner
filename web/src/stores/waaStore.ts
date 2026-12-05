@@ -93,6 +93,7 @@ const runtime = reactive({
   manual_paused: false,
   recording: false,
   recorded_count: 0,
+  round: null as number | null,
   clock: defaultClock(),
   hud: defaultHud(),
   ocr: defaultOcr(),
@@ -172,6 +173,7 @@ function normalizeBindings(raw: Record<string, unknown> | string[] | null | unde
 function applyRuntimePayload(payload: RuntimeStatePayload): void {
   runtime.phase = payload.phase ?? 'idle'
   runtime.running = Boolean(payload.running)
+  runtime.round = typeof payload.round === 'number' ? payload.round : null
   runtime.manual_paused = Boolean(payload.manual_paused)
   if (payload.recording !== undefined) {
     runtime.recording = Boolean(payload.recording)
@@ -190,7 +192,11 @@ function applyRuntimePayload(payload: RuntimeStatePayload): void {
   runtime.game_window_found = Boolean(payload.game_window_found)
 }
 
+// 小步骤变化、记帧提示顶部状态栏已经在显示，进日志列表会刷屏
+const HIDDEN_EVENT_KINDS = new Set(['phase', 'clock_warn'])
+
 function pushEvent(kind: string, ts: number, data: Record<string, unknown>): void {
+  if (HIDDEN_EVENT_KINDS.has(kind)) return
   events.value.push({
     id: eventSeq++,
     kind,

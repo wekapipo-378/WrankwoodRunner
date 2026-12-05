@@ -45,6 +45,9 @@ from .verifier import ActionVerifier
 
 logger = logging.getLogger("waa.engine.scheduler")
 
+# 网页状态栏显示用
+_KIND_TEXT = {"deploy": "部署", "skill": "技能", "retreat": "撤退", "pause": "暂停", "rate": "回费速度"}
+
 FRAME_ROLLBACK_LIMIT: int = 120
 OUT_OF_BATTLE_STOP_S: float = 3.0
 SELECT_RETRIES: int = 3
@@ -1186,7 +1189,8 @@ class AxisScheduler:
         if self.primitives.is_running():
             self.primitives.pause(assume_running=True)
 
-        self.state_store.set_phase(f"{action.kind}：选中干员")
+        kind_text = _KIND_TEXT.get(action.kind, action.kind)
+        self.state_store.set_phase(f"{kind_text}：选中干员")
         selected = self._select_battlefield_view(primary_view, frame)
         if (
             not selected
@@ -1223,7 +1227,7 @@ class AxisScheduler:
                 self.primitives.deselect_unit(deployed=deployed_snapshot)
                 return False, None, False
             if not evaluate_condition(unit_panel_expr, self._build_condition_env(merged_ocr)):
-                self.state_store.set_phase(f"{action.kind}：面板条件未满足，跳过")
+                self.state_store.set_phase(f"{kind_text}：面板条件未满足，跳过")
                 self.primitives.settle_paused()
                 self.primitives.deselect_unit(deployed=deployed_snapshot)
                 return False, None, True
@@ -1275,11 +1279,11 @@ class AxisScheduler:
 
         vk = RETREAT_KEY if action.kind == "retreat" else SKILL_KEY
         label = "撤退 Q" if action.kind == "retreat" else "技能 E"
-        self.state_store.set_phase(f"{action.kind}：按键 {'Q' if action.kind == 'retreat' else 'E'}")
+        self.state_store.set_phase(f"{kind_text}：按键 {'Q' if action.kind == 'retreat' else 'E'}")
         ok = self.primitives.send_action_key(vk, label=label)
         actual = self.current_frame()
 
-        self.state_store.set_phase(f"{action.kind}：收尾")
+        self.state_store.set_phase(f"{kind_text}：收尾")
         if self.primitives.bullet_state() is True:
             self.primitives.settle_paused()
         elif self.primitives.is_running():
@@ -1358,7 +1362,8 @@ class AxisScheduler:
 
             if analysis.stage == "pre_select":
                 if not evaluate_condition(action.when, self._build_condition_env()):
-                    self.state_store.set_phase(f"{action.kind}：条件未满足，跳过")
+                    kind_text = _KIND_TEXT.get(action.kind, action.kind)
+                    self.state_store.set_phase(f"{kind_text}：条件未满足，跳过")
                     self.primitives.settle_paused()
                     return False, None, True
 

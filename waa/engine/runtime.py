@@ -163,6 +163,7 @@ class WaaRuntime:
         self._scheduler: AxisScheduler | None = None
         self._run_thread: threading.Thread | None = None
         self._nav_loop: NavLoop | None = None
+        self._round_no: int | None = None  # 自动重进第几把，网页状态栏显示
         # F8 急停：所有点击、按键都从闸门过；按 F8 关闸后直接退出整个 WAA
         self._gate = InputGate()
         self._input = self._gate.input(input_win32)
@@ -339,6 +340,7 @@ class WaaRuntime:
             "running": running,
             "recording": recording,
             "recorded_count": recorded_count,
+            "round": self._round_no,
             "axis_path": axis_path,
             "axis": doc.model_dump(mode="json", by_alias=True) if doc is not None else None,
             "custom_bindings": self._card_detector.list_custom_bindings(),
@@ -751,18 +753,21 @@ class WaaRuntime:
             logger.debug("start_session_log failed", exc_info=True)
         try:
             round_no = 1
+            self._round_no = round_no if nav is not None else None
             while self._run_round(
                 scheduler, primitives, doc, start_frame, recorder, unsub, nav, round_no,
                 session_log_path,
             ):  # fmt: skip
                 assert nav is not None
                 round_no += 1
+                self._round_no = round_no
                 nxt = self._next_round(nav, round_no)
                 if nxt is None:
                     break
                 scheduler, primitives, doc, recorder, unsub = nxt
                 start_frame = None
         finally:
+            self._round_no = None
             try:
                 stop_session_log()
             except Exception:
