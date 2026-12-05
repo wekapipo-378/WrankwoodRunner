@@ -119,7 +119,7 @@ class WaaRuntime:
         capture_bus: CaptureBus | None = None,
         touch: Any = None,
         pause_method: str = "esc",
-        step_method: str = "esc",
+        step_method: str = "touch",
         ocr_service: OcrService | None = None,
         card_detector: CardDetector | None = None,
         hud_detector: HudDetector | None = None,

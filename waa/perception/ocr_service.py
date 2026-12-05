@@ -351,7 +351,7 @@ class OcrService:
     def __init__(
         self,
         *,
-        backend: str = "rapid",
+        backend: str = "winrt",
         model_dir: str | None = None,
         language_tag: str = "zh-Hans-CN",
         bg_corr_threshold: float = BG_CORR_THRESHOLD,

@@ -1005,17 +1005,20 @@ def test_step_can_still_use_touch() -> None:
     assert keyboard.keys == []
 
 
-def test_step_default_is_esc() -> None:
-    """默认步进按 Esc 两下（2026-12-05 试跑用；待实测会不会被游戏合并）。"""
+def test_step_can_use_esc() -> None:
+    """step_method="esc" 时两下都按 Esc。实测会过冲 3~4 帧，所以默认不用它。"""
     geom = ViewportGeometry.from_16_9(1920, 1080)
     store = BattleStateStore()
     store.update_tick(*_make_tick(1, running=False))
     touch = MockTouch()
     keyboard = MockInputWin32()
     prim = ActionPrimitives(
-        touch=touch, input_win32=keyboard, state_store=store, geometry=geom
+        touch=touch,
+        input_win32=keyboard,
+        state_store=store,
+        geometry=geom,
+        step_method="esc",
     )
-    assert prim.step_method == "esc"
     prim._step_tap("continue")
     prim._step_tap("pause")
     assert [k for k, _vk in keyboard.keys] == ["down", "up", "down", "up"]
