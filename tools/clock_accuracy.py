@@ -1,4 +1,4 @@
-"""记帧准确度：拿费用条每秒 +1 当标尺，量「费用条记帧」「暂停键记帧」各差几帧。
+"""帧号准确度：拿费用条每秒 +1 当标尺，量「费用条记帧」「按键记帧」各差几帧。
 
 标尺（docs/stage_nav_plan.md 决定 17）：100% 回费，逻辑时间为整数时费用 +1，
 第 11 次回费是 31 帧。每一帧费用条该多宽由 ``cost_model.build_sequence`` 从开局帧算出。
@@ -7,7 +7,7 @@
 ±10 帧内找宽度对得上的帧，唯一的那个就是真实帧；对不上或不唯一的图不算。
 
 - 费用条记帧：``clock.csv`` 的 frame 直接和真实帧比。
-- 暂停键记帧：从开局帧起，按每张图的 运行/暂停、倍速、子弹时间 重算一遍
+- 按键记帧：从开局帧起，按每张图的 运行/暂停、倍速、子弹时间 重算一遍
   （和 ``LogicIconClock`` 一样：运行时累加 间隔×倍速，状态切换那张图对半分），再比。
 
 用法：``clock_accuracy.py``（最近 5 把）或 ``clock_accuracy.py out/runs/<时间> ...``。
@@ -188,13 +188,13 @@ def main(argv: list[str]) -> int:
             continue
         print(f"{res.name}（打到第 {res.last_frame} 帧）")
         print(f"  费用条记帧：{res.cost_bar.line()}")
-        print(f"  暂停键记帧：{res.logic.line()}")
+        print(f"  按键记帧：{res.logic.line()}")
         total_cost.errors.update(res.cost_bar.errors)
         total_logic.errors.update(res.logic.errors)
     if len(dirs) > 1:
         print("合计")
         print(f"  费用条记帧：{total_cost.line()}")
-        print(f"  暂停键记帧：{total_logic.line()}")
+        print(f"  按键记帧：{total_logic.line()}")
     return 0
 
 

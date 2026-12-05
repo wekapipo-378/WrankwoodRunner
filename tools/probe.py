@@ -19,7 +19,7 @@
                                       跑完停下，打印每个动作结果 + 每一步耗时 + 晚帧和警告，20 行以内
 
 停在某一帧看画面：轴里只放一个 kind=pause 的动作、settings.end_pause=true，
-先把 out/nav_dev.json 的 auto_restart 改成 false（看完改回）。同一局接着跑：stop 再 run，帧号接着走。
+先把 out/nav_dev.json 的 auto_restart 改成 false（看完改回）。同一把接着跑：stop 再 run，帧号接着走。
 暂停中直接点场上干员打不开面板；要看面板，用 retreat + when "hp_cur < 0"（不成立）让 WAA 自己选中，同时 burst。
 """
 
@@ -538,7 +538,7 @@ def real_test(axis: str, *, restart: bool, max_s: float = 150.0) -> int:
     if state is None:
         print(buf.getvalue().strip().splitlines()[-1:])
         return 1
-    _api("POST", "/api/run/stop")  # 不让自动重进接着开下一把，游戏留在战斗里，下次 back 会退出
+    _api("POST", "/api/run/stop")  # 不让自动重开接着开下一把，游戏留在战斗里，下次 back 会退出
     out.append(f"阶段 {state.get('phase')} 帧 {(state.get('clock') or {}).get('frame')} 错误 {state.get('error') or '无'}")
     runs = [d for d in sorted((ROOT / "out" / "runs").iterdir()) if d.is_dir() and d.stat().st_mtime >= started - 5]
     if not runs:

@@ -100,7 +100,7 @@ class ClockPump:
         self._frame_offset: int = 0
         self._entry_pause: EntryPause | None = None
         self._last_speed_white: bool = False
-        # 从编队进新局后，用开局暂停同一套判据等开局帧 S（不按键）
+        # 从编队进新局后，用开局抢暂停同一套判据等开局帧 S（不按键）
         self._start_watch: EntryPause | None = None
         self._battle_start_state: BattleStartState = "none"
 
@@ -305,7 +305,7 @@ class ClockPump:
         return adjusted
 
     def arm_new_battle(self) -> int:
-        """从编队界面进新的一局：帧号和校准偏移归零，开始等开局帧，返回归零前的帧号。
+        """从编队界面进新的一把：帧号和校准偏移归零，开始等开局帧，返回归零前的帧号。
 
         只重置当前时钟对象、不换新的：调度器构造时已经拿住了这个对象。
         """

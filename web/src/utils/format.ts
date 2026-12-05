@@ -114,7 +114,7 @@ export function directionDisplay(dir: string | null | undefined): string {
 
 export const CLOCK_MODE_OPTIONS: Array<{ value: ClockMode; label: string; desc: string }> = [
   { value: 'cost_bar', label: '费用条', desc: '高精度费用条视觉主表' },
-  { value: 'logic_icon', label: '暂停秒表', desc: '暂停键+倍速键1X逻辑积分' },
+  { value: 'logic_icon', label: '按键记帧', desc: '暂停键+倍速键1X逻辑积分' },
   { value: 'hybrid', label: '混合主备', desc: '费用条主校准 + 秒表失明补盲' },
 ]
 

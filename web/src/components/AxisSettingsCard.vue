@@ -80,7 +80,6 @@ function onLoadStageMap(): void {
   <section class="paper-card px-5 py-4 space-y-4">
     <div>
       <h3 class="text-[15px] font-semibold text-[#33424a]">当前轴设置</h3>
-      <p class="text-[12px] text-[#8ba09b] mt-0.5">关卡地图、回费模型、提前量与自动化暂停策略</p>
     </div>
 
     <!-- Primary Fields -->
@@ -168,7 +167,7 @@ function onLoadStageMap(): void {
           @change="onSettingChange"
         >
           <option v-for="opt in CLOCK_MODE_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }} — {{ opt.desc }}
+            {{ opt.label }}
           </option>
         </select>
       </label>
@@ -204,7 +203,6 @@ function onLoadStageMap(): void {
         <div class="flex items-center justify-between py-3">
           <div>
             <div class="text-[13.5px] font-medium text-[#33424a]">默认 2X 倍速</div>
-            <div class="text-[11.5px] text-[#8ba09b]">未检测到倍速图标时默认按 2X 估算</div>
           </div>
           <label class="switch">
             <input v-model="axis.settings.default_2x" type="checkbox" @change="onSettingChange" />
@@ -214,11 +212,14 @@ function onLoadStageMap(): void {
 
         <div class="flex items-center justify-between py-3">
           <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">开始前暂停</div>
-            <div class="text-[11.5px] text-[#8ba09b]">启动轴时先暂停游戏等待确认</div>
+            <div class="text-[13.5px] font-medium text-[#33424a]">开局抢暂停</div>
           </div>
           <label class="switch">
-            <input v-model="axis.settings.start_pause" type="checkbox" @change="onSettingChange" />
+            <input
+              v-model="axis.settings.entry_pause.enabled"
+              type="checkbox"
+              @change="onSettingChange"
+            />
             <span class="slider" />
           </label>
         </div>
@@ -226,7 +227,6 @@ function onLoadStageMap(): void {
         <div class="flex items-center justify-between py-3">
           <div>
             <div class="text-[13.5px] font-medium text-[#33424a]">结束后暂停</div>
-            <div class="text-[11.5px] text-[#8ba09b]">跑完最后一条动作后自动暂停游戏</div>
           </div>
           <label class="switch">
             <input v-model="axis.settings.end_pause" type="checkbox" @change="onSettingChange" />
@@ -237,7 +237,6 @@ function onLoadStageMap(): void {
         <div class="flex items-center justify-between py-3">
           <div>
             <div class="text-[13.5px] font-medium text-[#33424a]">打轴时暂停 (F5)</div>
-            <div class="text-[11.5px] text-[#8ba09b]">按 F5 记帧的同时自动暂停游戏</div>
           </div>
           <label class="switch">
             <input v-model="axis.settings.pause_on_mark" type="checkbox" @change="onSettingChange" />
@@ -248,29 +247,9 @@ function onLoadStageMap(): void {
         <div class="flex items-center justify-between py-3">
           <div>
             <div class="text-[13.5px] font-medium text-[#33424a]">盲步进模式</div>
-            <div class="text-[11.5px] text-[#8ba09b]">费用条短暂失明时允许继续推演帧号</div>
           </div>
           <label class="switch">
             <input v-model="axis.settings.blind_step" type="checkbox" @change="onSettingChange" />
-            <span class="slider" />
-          </label>
-        </div>
-      </div>
-
-      <!-- Entry Pause Row -->
-      <div class="pt-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div class="text-[13.5px] font-medium text-[#33424a]">开局抢暂停</div>
-          <div class="text-[11.5px] text-[#8ba09b]">进关后看到开局帧（倍速键跳亮）立刻暂停</div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="switch">
-            <input
-              v-model="axis.settings.entry_pause.enabled"
-              type="checkbox"
-              @change="onSettingChange"
-            />
             <span class="slider" />
           </label>
         </div>

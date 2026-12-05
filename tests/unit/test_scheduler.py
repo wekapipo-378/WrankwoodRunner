@@ -1280,7 +1280,7 @@ def test_select_battlefield_view_always_tries_direct_first_and_primitives_defaul
     assert sleep_args and sleep_args[0] == pytest.approx(0.008)
     assert VK_SPACE in _inp.keys_down
 
-    # 开局暂停：Esc 只按一次、按住 50ms，并记下已暂停
+    # 开局抢暂停：Esc 只按一次、按住 50ms，并记下已暂停
     sleep_args.clear()
     _inp.keys_down.clear()
     prim.paused = False
@@ -1460,7 +1460,7 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     finally:
         rt3.shutdown()
 
-    # Case 4: 从编队界面进新的一局，点击之前帧号、校准偏移归零，部署列表清空（不继承上一把）
+    # Case 4: 从编队界面进新的一把，点击之前帧号、校准偏移归零，部署列表清空（不继承上一把）
     logs: list[str] = []
     monkeypatch.setattr(
         "waa.engine.runtime.logger.info", lambda msg, *args: logs.append(msg % args)
@@ -1949,7 +1949,7 @@ def test_stop_while_switching_speed_is_not_lost(
 def test_prepare_round_builds_everything_new_in_order(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """连准备两局：全部新建，上一局的回费回调不再被叫到；顺序是换时钟 → 预加载 → 挂开局暂停 → 记录。"""
+    """连准备两局：全部新建，上一把的回费回调不再被叫到；顺序是换时钟 → 预加载 → 挂开局抢暂停 → 记录。"""
     import waa.engine.runtime as rt_mod
     from waa.io import RunRecorder
 

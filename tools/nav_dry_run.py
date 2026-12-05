@@ -243,7 +243,7 @@ def run_live(dry: DryRun, stop: threading.Event) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="自动重进空跑：只看不点")
+    parser = argparse.ArgumentParser(description="自动重开空跑：只看不点")
     parser.add_argument("code", nargs="?", default="1-7", help="目标关，如 1-7")
     parser.add_argument("--formal", action="store_true", help="正式作战（现在不允许）")
     parser.add_argument("--levels", type=Path, default=Path(LEVELS_PATH), help="levels.json 位置")

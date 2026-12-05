@@ -1,4 +1,4 @@
-"""自动重进的开发配置 ``out/nav_dev.json``：读取并做启动前检查。
+"""自动重开的开发配置 ``out/nav_dev.json``：读取并做启动前检查。
 
 规则见 ``docs/stage_nav_plan.md`` 第 6 节。没文件或 ``auto_restart`` 为 false 时一切照旧。
 """
@@ -71,11 +71,11 @@ def check_auto_restart(
     make_detector: Callable[[], Any],
     client_size: Callable[[], tuple[int, int]],
 ) -> Target:
-    """自动重进开着时的启动检查；第一条不合格就报错。"""
+    """自动重开开着时的启动检查；第一条不合格就报错。"""
     if not cfg.practice:
         raise NavConfigError("首版只支持演习，practice 不能写 false")
     if end_pause:
-        raise NavConfigError("轴设置开了「结束后暂停」，和自动重进冲突，请先关掉")
+        raise NavConfigError("轴设置开了「结束后暂停」，和自动重开冲突，请先关掉")
     try:
         target = resolve_target(load_levels(Path(levels_path)), stage_code)
     except TargetError as exc:

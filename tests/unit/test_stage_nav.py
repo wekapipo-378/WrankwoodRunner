@@ -454,10 +454,10 @@ def test_start_before_click_runs_once_right_before_the_click():
 
 def test_start_before_click_can_refuse():
     r = _start()
-    r.nav = StartBattle(T, r.hands, before_click=lambda: "开局暂停没挂上")
+    r.nav = StartBattle(T, r.hands, before_click=lambda: "开局抢暂停没挂上")
     r.play(SQUAD, 5)
     assert r.hands.clicks == [] and r.nav.clicked == [] and r.code() == "not_ready"
-    assert "开局暂停没挂上" in r.result.message
+    assert "开局抢暂停没挂上" in r.result.message
 
 
 # ---- 录像：假鼠标走一遍 ---------------------------------------------------

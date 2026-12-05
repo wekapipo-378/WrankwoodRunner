@@ -276,9 +276,6 @@ async function onUnbind(unit: string): Promise<void> {
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h3 class="text-[15px] font-semibold text-[#33424a]">帧号校准 & 中途起跑</h3>
-          <p class="text-[12px] text-[#8ba09b] mt-0.5">
-            支持秒与帧双向换算（30 帧 = 1 秒），可校准当前帧或从指定时间点起跑
-          </p>
         </div>
         <span class="text-[12.5px] text-[#8ba09b] font-mono tabular">
           当前帧 <b class="text-[#2e8f7e]">{{ runtime.clock.frame }}</b>
@@ -388,9 +385,6 @@ async function onUnbind(unit: string): Promise<void> {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-[15px] font-semibold text-[#33424a]">临时截图绑卡</h3>
-          <p class="text-[12px] text-[#8ba09b] mt-0.5">
-            针对新皮肤 / 召唤物 / 特殊装置，从实时画面拖拽框选底部待部署头像进行临时绑定
-          </p>
         </div>
         <button type="button" class="btn-soft" @click="refreshPreview">
           抓取游戏最新画面

@@ -245,9 +245,6 @@ onBeforeUnmount(() => {
   <section class="paper-card px-5 py-4 space-y-3">
     <div>
       <h3 class="text-[15px] font-semibold text-[#33424a]">数据与维护</h3>
-      <p class="text-[12px] text-[#8ba09b] mt-0.5">
-        地图与干员头像资源更新、运行环境诊断
-      </p>
     </div>
 
     <div class="divide-y divide-[#e2eae7] border-t border-[#e2eae7]">
@@ -263,9 +260,6 @@ onBeforeUnmount(() => {
               >
                 {{ resourcesPresent ? '已就绪' : '未下载' }}
               </span>
-            </div>
-            <div class="text-[12px] text-[#8ba09b] mt-0.5">
-              首次使用或游戏更新新干员/新关卡后点此同步本地数据
             </div>
           </div>
 

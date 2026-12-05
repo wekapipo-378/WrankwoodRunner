@@ -20,7 +20,7 @@
 ## 环境和命令
 
 - Windows 10/11，Python 3.12+，只用 `.venv\Scripts\python.exe`。
-- 游戏 UI 缩放 100%。打轴支持 16:9、16:10；自动重进先只做无边框全屏 1920×1080。
+- 游戏 UI 缩放 100%。打轴支持 16:9、16:10；自动重开先只做无边框全屏 1920×1080。
 - 启动必须管理员，否则点了没反应。`start_waa.bat` 会自己提权，网页 `http://127.0.0.1:8765`。
 
 ```powershell
@@ -45,10 +45,10 @@
 | `waa/io/` | 轴 JSON 读写、xlsx 导入导出、运行记录 |
 | `waa/platform/` | 窗口、抓屏总线 `CaptureBus`、触控和鼠标键盘、热键 |
 | `waa/perception/` | 识别：战斗 HUD、卡牌、编队页、地图投影、菜单画面 `nav_detector.py` |
-| `waa/clock/` | 帧时钟（费用条 / 暂停键 / 混合）、开局暂停 `entry_pause.py`、回费模型 `cost_model.py` |
+| `waa/clock/` | 帧时钟（费用条 / 暂停键 / 混合）、开局抢暂停 `entry_pause.py`、回费模型 `cost_model.py` |
 | `waa/engine/` | `runtime.py` 总管、`scheduler.py` 按轴执行、`primitives.py` 暂停 / 过帧 / 部署 / 技能 / 撤退、`verifier.py` 判成败 |
 | `waa/server/`、`web/` | 后端接口、前端网页 |
-| `tools/nav_*.py` | 自动重进的截图、看画面、裁模板、空跑工具；`nav_click.py` 会真点游戏 |
+| `tools/nav_*.py` | 自动重开的截图、看画面、裁模板、空跑工具；`nav_click.py` 会真点游戏 |
 | `tests/` | pytest |
 
 ## 排查（按这个顺序）
@@ -66,14 +66,14 @@
 - 进子弹点固定点 `(15/16, 9/10)`，不要改回"找最右卡"。
 - 部署成败只看待部署卡（用户 2026-12-04 定）：看到一次卡不在待部署区 = 成功；还在但进了再部署时间 = 成功；到时间还亮着 = 失败（朝向没选完时卡还在，不能一看到就判失败）。不看卡数（望部署后会多出棋子卡，棋子叠卡用了还在）（`verifier.py`）。退出子弹时间、弹出朝向箭头是正常现象。
 - 暂停键图标：两根竖条 = 运行中，单个三角 = 已暂停。
-- 开局暂停只用倍速键跳亮（开局帧 S）触发，按 Esc 一次、按住 50ms，不补按。名词见 main 的 `GLOSSARY.md`。
+- 开局抢暂停只用倍速键跳亮（开局帧 S）触发，按 Esc 一次、按住 50ms，不补按。名词见 main 的 `GLOSSARY.md`。
 - 从编队进图没看到开局帧就报 `battle_start_missed` 停下，不执行轴。
 - `.bat` 里不能写中文。`cv2.imwrite` 遇到中文路径会静默失败，用 `cv2.imencode(...)[1].tofile(path)`。
 - 运行时不依赖 `reference/`、`archive/`。`reference/` 里的 MAA 是 AGPL-3.0：只学思路，不复制代码和图片。
 - 录像和整张截图带账号信息，只放 `out/`，不进 git。
 - 游戏里的购买、源石、理智药、寻访、公开招募、账号相关按钮一律不点。
 
-## 正在做：作战结束后自动重进关卡
+## 正在做：作战结束后自动重开关卡
 
 - [docs/stage_nav_plan.md](docs/stage_nav_plan.md)：用户的决定、做到哪、步骤、衔接风险。**先读这份。**
 - [docs/game_ui_guide.md](docs/game_ui_guide.md)：游戏界面、坐标、禁区、缺的素材。要用到界面时再读。

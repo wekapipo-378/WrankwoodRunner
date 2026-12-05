@@ -54,7 +54,7 @@ def _new_action_id() -> str:
 
 
 class EntryPauseConfig(BaseModel):
-    """进图开局暂停：只有 speed（倍速键跳亮 = 开局帧 S）一种触发方式。"""
+    """进图开局抢暂停：只有 speed（倍速键跳亮 = 开局帧 S）一种触发方式。"""
 
     enabled: bool = False
     trigger: Literal["speed"] = "speed"

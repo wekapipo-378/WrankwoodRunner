@@ -289,7 +289,7 @@ def test_v1_whole_loop(real, tmp_path):
 @pytest.mark.parametrize(
     ("video", "start", "end", "outcome"),
     [
-        ("V1.mp4", 6.0, 16.0, "failed"),  # 漏怪打赢，两星
+        ("V1.mp4", 6.0, 16.0, "failed"),  # 扣血打赢，两星
         ("R5_DS-6.mp4", 44.0, 60.0, "success"),  # 正式三星，中间有保存代理弹窗
         ("R6_DS-6.mp4", 22.0, 33.0, "failed"),  # 没扣血但放弃了
     ],

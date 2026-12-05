@@ -288,10 +288,10 @@ class AxisScheduler:
         self._frame_offset_fn = frame_offset_fn
         # 开着时：离开战斗算正常结束，不报红字，收尾不点暂停（菜单里会误点）
         self.leave_battle_is_normal = bool(leave_battle_is_normal)
-        # 自动重进：「结束后暂停」轴打完暂停游戏后直接退出，交给人手动打，不再等离开战斗
+        # 自动重开：「结束后暂停」轴打完暂停游戏后直接退出，交给人手动打，不再等离开战斗
         self.end_pause_ends_run = bool(end_pause_ends_run)
         self.exit_reason: str | None = None
-        # 自动重进「扣多少血就重开」：手上的动作做完就退出，不再开始新动作
+        # 自动重开「扣多少血就重开」：手上的动作做完就退出，不再开始新动作
         self._abandon = threading.Event()
         self.abandon_text = ""
 

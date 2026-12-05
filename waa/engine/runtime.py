@@ -163,7 +163,7 @@ class WaaRuntime:
         self._scheduler: AxisScheduler | None = None
         self._run_thread: threading.Thread | None = None
         self._nav_loop: NavLoop | None = None
-        self._round_no: int | None = None  # 自动重进第几把，网页状态栏显示
+        self._round_no: int | None = None  # 自动重开第几把，网页状态栏显示
         # F8 急停：所有点击、按键都从闸门过；按 F8 关闸后直接退出整个 WAA
         self._gate = InputGate()
         self._input = self._gate.input(input_win32)
@@ -199,7 +199,7 @@ class WaaRuntime:
     def is_running(self) -> bool:
         with self._lock:
             if self._nav_loop is not None:
-                # 自动重进：看循环自己的标志，覆盖打完到收尾结束的全程
+                # 自动重开：看循环自己的标志，覆盖打完到收尾结束的全程
                 return bool(
                     self._run_thread is not None
                     and self._run_thread.is_alive()
@@ -281,12 +281,12 @@ class WaaRuntime:
             started = mgr.start()
             self._f8_ok = f8 is not None and bool(started.get(f8))
             if not self._f8_ok:
-                logger.warning("F8 没登记上（可能被别的程序占用）：F8 急停不可用，自动重进不能启动")
+                logger.warning("F8 没登记上（可能被别的程序占用）：F8 急停不可用，自动重开不能启动")
         except Exception as exc:
             logger.info("Global hotkeys disabled (%r)", exc)
 
     def _nav_blocks_hotkey(self, key: str, what: str) -> bool:
-        """自动重进的导航期（循环在跑、但不在战斗中）F5 / F6 只写一行日志。
+        """自动重开的导航期（循环在跑、但不在战斗中）F5 / F6 只写一行日志。
 
         战斗中要两样都满足：调度器还在打这一把，且画面上当下看得到战斗界面。
         结算后调度器要 3 秒才认定离开战斗，这 3 秒也要拦。
@@ -414,7 +414,7 @@ class WaaRuntime:
         problem = nav.round_problem(doc) if running and nav is not None else None
         if problem is not None and nav is not None and problem.startswith("关卡"):
             # 换关卡：立刻停，新关卡的地图不套到正在打的这一把上
-            text = f"{problem}，自动重进停下"
+            text = f"{problem}，自动重开停下"
             logger.warning(text)
             self._state_store.set_error(text)
             nav.request_stop(problem)
@@ -427,8 +427,8 @@ class WaaRuntime:
             self._clock_pump.switch_clock(doc.settings.clock_mode, doc, preserve_frame=True)
         if problem is not None and not problem.startswith("关卡"):
             logger.info(
-                "自动重进：%s，轴打完就暂停游戏并停下，交给你手动打"
-                "（轴已经打完的话，这一把判完结果后停，不再重进）",
+                "自动重开：%s，轴打完就暂停游戏并停下，交给你手动打"
+                "（轴已经打完的话，这一把判完结果后停，不再重开）",
                 problem,
             )
 
@@ -596,7 +596,7 @@ class WaaRuntime:
         t.start()
 
     def _check_nav_dev(self, doc: AxisDocument, hwnd: int) -> tuple[Target, NavConfig] | None:
-        """读 out/nav_dev.json；自动重进开着但不合格就拒绝启动。开着返回目标关和配置，关着返回 None。"""
+        """读 out/nav_dev.json；自动重开开着但不合格就拒绝启动。开着返回目标关和配置，关着返回 None。"""
         try:
             cfg = read_nav_config(self._nav_dev_path)
             if cfg is None or not cfg.auto_restart:
@@ -614,10 +614,10 @@ class WaaRuntime:
             if not self._f8_ok:
                 raise NavConfigError("F8 没登记上（可能被别的程序占用），按 F8 停不下来")
         except NavConfigError as exc:
-            logger.warning("自动重进不能启动：%s", exc)
-            raise RuntimeError(f"自动重进不能启动：{exc}") from exc
+            logger.warning("自动重开不能启动：%s", exc)
+            raise RuntimeError(f"自动重开不能启动：{exc}") from exc
         logger.info(
-            "自动重进配置通过：目标 %s %s，practice=%s，扣 %d 点血就放弃重开"
+            "自动重开配置通过：目标 %s %s，practice=%s，扣 %d 点血就放弃重开"
             "（失败就回到编队再打，成功了停）",
             target.code,
             target.name,
@@ -627,16 +627,16 @@ class WaaRuntime:
         return target, cfg
 
     def get_nav_config(self) -> dict[str, Any]:
-        """网页读自动重进设置；没文件就是默认值（关着）。"""
+        """网页读自动重开设置；没文件就是默认值（关着）。"""
         cfg = read_nav_config(self._nav_dev_path) or NavConfig(auto_restart=False)
         return {"auto_restart": cfg.auto_restart, "practice": cfg.practice, "leak_limit": cfg.leak_limit}
 
     def set_nav_config(self, data: dict[str, Any]) -> dict[str, Any]:
-        """网页保存自动重进设置；值不对抛 ``NavConfigError``。下次按开始才生效。"""
+        """网页保存自动重开设置；值不对抛 ``NavConfigError``。下次按开始才生效。"""
         cfg = parse_nav_config(data)
         write_nav_config(self._nav_dev_path, cfg)
         logger.info(
-            "网页改了自动重进设置：开关 %s，扣 %d 点血就重开（下次开始生效）",
+            "网页改了自动重开设置：开关 %s，扣 %d 点血就重开（下次开始生效）",
             "开" if cfg.auto_restart else "关",
             cfg.leak_limit,
         )
@@ -655,7 +655,7 @@ class WaaRuntime:
             return
         got = "扣过血" if count is None else f"扣了 {count} 点血"
         text = f"{got}（设定扣 {limit} 点就重开）"
-        logger.info("自动重进：%s，手上的动作做完就放弃这一把", text)
+        logger.info("自动重开：%s，手上的动作做完就放弃这一把", text)
         scheduler.request_abandon(text)
 
     def _prepare_round(
@@ -669,7 +669,7 @@ class WaaRuntime:
         *,
         leave_battle_is_normal: bool = False,
     ) -> tuple[AxisScheduler, ActionPrimitives, RunRecorder, Any]:
-        """准备新的一局：换时钟、建执行器、挂开局暂停，每次全部新建；顺序不能换。"""
+        """准备新的一把：换时钟、建执行器、挂开局抢暂停，每次全部新建；顺序不能换。"""
         self._clock_pump.switch_clock(
             mode_str,  # type: ignore[arg-type]
             doc,
@@ -720,7 +720,7 @@ class WaaRuntime:
     def _finish_round(
         self, scheduler: AxisScheduler, recorder: RunRecorder, unsub: Any
     ) -> None:
-        """这一局的收尾：撤开局暂停、关运行记录。"""
+        """这一把的收尾：撤开局抢暂停、关运行记录。"""
         self._clock_pump.set_entry_pause(None)
         self._clock_pump.cancel_battle_start()
         for fn in (unsub, recorder.close):
@@ -745,7 +745,7 @@ class WaaRuntime:
         unsub: Any,
         nav: NavLoop | None = None,
     ) -> None:
-        """跑一把；自动重进时失败回到编队就接着准备、打下一把，直到停。"""
+        """跑一把；自动重开时失败回到编队就接着准备、打下一把，直到停。"""
         session_log_path: str | None = None
         try:
             session_log_path = start_session_log(prefix="run")
@@ -822,8 +822,8 @@ class WaaRuntime:
                 elif judged and nav.outcome == "failed" and not nav.stopped:
                     again = self._back_to_squad(nav)
                 elif judged and not nav.stopped:
-                    text = "这一把成功" if nav.outcome == "success" else "这一把结果读不准"
-                    logger.info("自动重进停下：%s", text)
+                    text = "任务成功" if nav.outcome == "success" else "任务结果读不准"
+                    logger.info("自动重开停下：%s", text)
                     nav.request_stop(text)
             snap = self._state_store.snapshot()
             logger.info(
@@ -850,12 +850,12 @@ class WaaRuntime:
                 current = self._doc or doc
             problem = nav.round_problem(current)  # 每把开打前用当前的轴再查一次
             if problem is not None:
-                self._state_store.set_error(f"{problem}，自动重进不再开打")
+                self._state_store.set_error(f"{problem}，自动重开不再开打")
                 nav.request_stop(problem)
                 return
         with HighResTimer(1):
             if nav is not None and start_frame is None:
-                # 自动重进只能从蓝色演习编队开始，不靠战斗识别判断在不在战斗中
+                # 自动重开只能从蓝色演习编队开始，不靠战斗识别判断在不在战斗中
                 if not self._start_from_squad(scheduler, doc, nav):
                     return
             elif start_frame is None and not self._state_store.clock().in_battle:
@@ -908,20 +908,20 @@ class WaaRuntime:
     ) -> tuple[AxisScheduler, ActionPrimitives, AxisDocument, RunRecorder, Any] | None:
         """回到编队后准备下一把：新看血线程 → ``_prepare_round``（用当前的轴），登记新执行器。"""
         if nav.stopped:
-            logger.info("自动重进停下：%s（准备下一把前）", nav.stop_reason or "用户停止")
+            logger.info("自动重开停下：%s（准备下一把前）", nav.stop_reason or "用户停止")
             return None
         pump = self._clock_pump
         with self._lock:
             doc, projector = self._doc, self._current_projector
         bus = pump.capture_bus
         if doc is None or bus is None:
-            msg = f"自动重进准备第 {round_no} 把失败：{'没有轴' if doc is None else '没有抓屏'}"
+            msg = f"自动重开准备第 {round_no} 把失败：{'没有轴' if doc is None else '没有抓屏'}"
             logger.error(msg)
             self._state_store.set_error(msg)
             nav.request_stop(msg)
             return None
         try:
-            logger.info("自动重进：准备第 %d 把", round_no)
+            logger.info("自动重开：准备第 %d 把", round_no)
             nav.next_round(self._round_watcher(bus, nav.leak_limit))
             scheduler, primitives, recorder, unsub = self._prepare_round(
                 doc,
@@ -933,7 +933,7 @@ class WaaRuntime:
                 leave_battle_is_normal=True,
             )
         except Exception as exc:
-            msg = f"自动重进准备第 {round_no} 把失败：{exc}"
+            msg = f"自动重开准备第 {round_no} 把失败：{exc}"
             logger.exception(msg)
             self._state_store.set_error(msg)
             nav.request_stop(msg)
@@ -945,7 +945,7 @@ class WaaRuntime:
         return scheduler, primitives, doc, recorder, unsub
 
     def _start_from_squad(self, scheduler: AxisScheduler, doc: AxisDocument, nav: NavLoop) -> bool:
-        """自动重进：蓝色演习编队点 1 下开始行动，看到开局帧才返回 True。"""
+        """自动重开：蓝色演习编队点 1 下开始行动，看到开局帧才返回 True。"""
         pump = self._clock_pump
         bus = pump.capture_bus
         detector = NavDetector()
@@ -957,7 +957,7 @@ class WaaRuntime:
 
         def arm() -> None:
             prev_frame = pump.arm_new_battle()
-            logger.info("编队界面进新的一局：帧号归零（归零前 %d）", prev_frame)
+            logger.info("编队界面进新的一把：帧号归零（归零前 %d）", prev_frame)
             stale_count = len(self._state_store.deployed())
             self._state_store.set_deployed([])
             logger.info("清空上一把的部署列表（%d 个）", stale_count)
@@ -967,7 +967,7 @@ class WaaRuntime:
             return None if ep is None else ep.state
 
         assert nav.target is not None
-        self._state_store.set_phase("自动重进：编队点开始行动")
+        self._state_store.set_phase("自动重开：编队点开始行动")
         result = start_from_squad(
             nav.target,
             hands,
@@ -983,14 +983,14 @@ class WaaRuntime:
             arm=arm,
             start_state=lambda: pump.battle_start_state,
             disarm=lambda: pump.set_entry_pause(None),
-            on_event=lambda name, data: logger.info("自动重进进图：%s %s", name, data),
+            on_event=lambda name, data: logger.info("自动重开进图：%s %s", name, data),
             sleep=hybrid_sleep,  # 和老进图一样，点完 5 毫秒查一次开局帧
         )
         if result.ok:
-            logger.info("自动重进进图：%s", result.message)
+            logger.info("自动重开进图：%s", result.message)
             return True
         if not nav.stopped and not scheduler.stop_event.is_set():
-            msg = f"自动重进进图失败：{result.message}"
+            msg = f"自动重开进图失败：{result.message}"
             logger.error(msg)
             self._state_store.set_error(msg)
             self._state_store.set_phase("进图失败")
@@ -1002,7 +1002,7 @@ class WaaRuntime:
         return WinHands(
             self._clock_pump.hwnd,
             nav.stop_event,
-            stop_text="自动重进已停",
+            stop_text="自动重开已停",
             click=self._input.mouse_click,  # 过 F8 闸门
             move=self._input.set_cursor,
         )
@@ -1024,21 +1024,21 @@ class WaaRuntime:
             hybrid_sleep(0.05)
             self._input.key_up(VK_V)
 
-        self._state_store.set_phase("自动重进：扣血到了设定值，放弃这一把")
+        self._state_store.set_phase("自动重开：扣血到了设定值，放弃这一把")
         result = abandon_battle(
             self._nav_hands(nav),
             press_v=press_v,
             look=look,
             capture=lambda: "没有抓屏" if bus is None else capture_problem(bus),
             stopped=lambda: nav.stopped,
-            on_event=lambda name, data: logger.info("自动重进放弃：%s %s", name, data),
+            on_event=lambda name, data: logger.info("自动重开放弃：%s %s", name, data),
             sleep=nav.stop_event.wait,
         )
         if result.ok:
-            logger.info("自动重进：%s", result.message)
+            logger.info("自动重开：%s", result.message)
             return
         if not nav.stopped:
-            msg = f"自动重进放弃这一把失败：{result.message}"
+            msg = f"自动重开放弃这一把失败：{result.message}"
             logger.error(msg)
             self._state_store.set_error(msg)
             self._state_store.set_phase("放弃失败")
@@ -1046,7 +1046,7 @@ class WaaRuntime:
         nav.request_stop(f"放弃失败：{result.message}")
 
     def _back_to_squad(self, nav: NavLoop) -> bool:
-        """判出失败后：离开结算、进关，到蓝色演习编队；到了返回 True（接着打下一把）。"""
+        """判出失败后：回编队，到蓝色演习编队；到了返回 True（接着打下一把）。"""
         bus = self._clock_pump.capture_bus
         detector = NavDetector()
         ocr = ocr_lines(self._ocr_service)  # 详情页读关卡名
@@ -1056,8 +1056,8 @@ class WaaRuntime:
             return None if pkt is None or pkt.bgr is None else detector.detect(pkt.bgr, ocr=ocr)
 
         assert nav.target is not None
-        self._state_store.set_phase("自动重进：离开结算、进关")
-        logger.info("自动重进：这一把失败，离开结算、进关，回到蓝色演习编队")
+        self._state_store.set_phase("自动重开：回编队")
+        logger.info("自动重开：任务失败，回到蓝色演习编队")
         result = back_to_squad(
             nav.target,
             self._nav_hands(nav),
@@ -1065,20 +1065,20 @@ class WaaRuntime:
             look=look,
             capture=lambda: "没有抓屏" if bus is None else capture_problem(bus),
             stopped=lambda: nav.stopped,
-            on_event=lambda name, data: logger.info("自动重进回编队：%s %s", name, data),
+            on_event=lambda name, data: logger.info("自动重开回编队：%s %s", name, data),
             sleep=nav.stop_event.wait,  # 按停止立刻醒
         )
         if result.ok and result.code == "on_squad":
-            logger.info("自动重进：%s，准备下一把", result.message)
-            self._state_store.set_phase("自动重进：已到编队，准备下一把")
+            logger.info("自动重开：%s，准备下一把", result.message)
+            self._state_store.set_phase("自动重开：已到编队，准备下一把")
             return True
         if not nav.stopped:
-            msg = f"自动重进回编队失败：{result.message}"
+            msg = f"自动重开回编队失败：{result.message}"
             logger.error(msg)
             self._state_store.set_error(msg)
             self._state_store.set_phase("回编队失败")
         else:
-            logger.info("自动重进回编队停下：%s", nav.stop_reason or "用户停止")
+            logger.info("自动重开回编队停下：%s", nav.stop_reason or "用户停止")
         nav.request_stop(f"回编队失败：{result.message}")
         return False
 
@@ -1106,7 +1106,7 @@ class WaaRuntime:
         return False
 
     def _save_nav_debug(self, tag: str) -> str | None:
-        """自动重进出错时存一张当时的画面：``out/debug/nav_<时间>_<tag>.png``。"""
+        """自动重开出错时存一张当时的画面：``out/debug/nav_<时间>_<tag>.png``。"""
         pkt = self._clock_pump.latest_packet()
         if pkt is None or pkt.bgr is None or getattr(pkt.bgr, "size", 0) == 0:
             return None
@@ -1181,7 +1181,7 @@ class WaaRuntime:
             return False
 
         prev_frame = self._clock_pump.arm_new_battle()
-        logger.info("编队界面进新的一局：帧号归零（归零前 %d）", prev_frame)
+        logger.info("编队界面进新的一把：帧号归零（归零前 %d）", prev_frame)
         # 不清的话，调度器会把上一把的干员当成已经在场上
         stale_count = len(self._state_store.deployed())
         self._state_store.set_deployed([])

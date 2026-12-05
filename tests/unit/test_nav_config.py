@@ -1,4 +1,4 @@
-"""步骤 5-5a：读 out/nav_dev.json，自动重进不合格就拒绝启动。"""
+"""步骤 5-5a：读 out/nav_dev.json，自动重开不合格就拒绝启动。"""
 
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[WaaRuntim
 def test_runtime_rejects_before_scheduler(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rt, calls = _runtime(tmp_path, monkeypatch)
     _write(tmp_path, "nav_dev.json", '{"auto_restart": true}')
-    with pytest.raises(RuntimeError, match="自动重进不能启动.*结束后暂停"):
+    with pytest.raises(RuntimeError, match="自动重开不能启动.*结束后暂停"):
         rt.start_run()
     assert calls == []
 

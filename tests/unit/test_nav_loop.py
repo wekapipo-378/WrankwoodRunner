@@ -1,4 +1,4 @@
-"""步骤 5-5b / 5-5c / 5-5d / 5-6：自动重进的循环外壳（只打一把）、看血线程判结果、F8 / F5 / F6。"""
+"""步骤 5-5b / 5-5c / 5-5d / 5-6：自动重开的循环外壳（只打一把）、看血线程判结果、F8 / F5 / F6。"""
 
 from __future__ import annotations
 
@@ -378,7 +378,7 @@ def test_finish_round_prints_success(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO):
         assert nav.finish_round("out_of_battle") is True
     assert nav.outcome == "success"
-    assert "这一把结果：成功" in caplog.text
+    assert "这一把任务成功" in caplog.text
 
 
 def test_finish_round_prints_failed(caplog: pytest.LogCaptureFixture) -> None:
@@ -387,7 +387,7 @@ def test_finish_round_prints_failed(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO):
         assert nav.finish_round("out_of_battle") is True
     assert nav.outcome == "failed"
-    assert "这一把结果：失败" in caplog.text
+    assert "这一把任务失败" in caplog.text
 
 
 def test_settle_never_comes_is_unreadable(caplog: pytest.LogCaptureFixture) -> None:
@@ -777,7 +777,7 @@ class _HotScheduler(_FakeScheduler):
 def _running_nav(
     tmp_path: Path, *, with_scheduler: bool = True
 ) -> tuple[WaaRuntime, NavLoop, _HotScheduler, threading.Event, threading.Thread]:
-    """自动重进在跑：with_scheduler=False 表示调度器已退出、正在等结算。"""
+    """自动重开在跑：with_scheduler=False 表示调度器已退出、正在等结算。"""
     rt = _bare_runtime(tmp_path)
     rt._doc = _doc()
     t, gate = _alive_thread()
@@ -914,7 +914,7 @@ def test_runtime_nav_remembers_stage(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert rt._nav_loop.stage_code == "1-7"
 
 
-# ---- 5-5g：自动重进从编队进图走新流程 ----
+# ---- 5-5g：自动重开从编队进图走新流程 ----
 
 from waa.engine.nav_loop import start_from_squad  # noqa: E402
 from waa.engine.nav_policy import Target  # noqa: E402
@@ -924,7 +924,7 @@ ORANGE = NavPage("squad", squad_mode="normal")
 
 
 class _Squad:
-    """假的编队页、开局暂停、开局帧：时间由 sleep 推进。"""
+    """假的编队页、开局抢暂停、开局帧：时间由 sleep 推进。"""
 
     def __init__(self, page: NavPage = SQUAD) -> None:
         self.t = 0.0
@@ -1133,7 +1133,7 @@ def test_stop_after_click_disarms() -> None:
     assert s.log == ["focus", "arm", "click", "disarm"]
 
 
-# ---- runtime 接线：自动重进开着时从编队进图只走新流程 ----
+# ---- runtime 接线：自动重开开着时从编队进图只走新流程 ----
 
 
 def _nav_worker(
@@ -1190,7 +1190,7 @@ def test_nav_worker_squad_fail_stops(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_nav_worker_in_battle_still_goes_squad_flow(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """自动重进只能从编队页开始：战斗识别说在战斗中也不直接打轴。"""
+    """自动重开只能从编队页开始：战斗识别说在战斗中也不直接打轴。"""
     _nav_, _sch, ran = _nav_worker(
         tmp_path, monkeypatch, (False, "unexpected_battle", "正在战斗中，已停止"), in_battle=True
     )
@@ -1233,7 +1233,7 @@ def test_after_click_polls_start_frame_fast() -> None:
     assert waits and max(waits) <= 0.005
 
 
-# ---- 5-6：判出失败后离开结算、进关，停在蓝色编队 ----
+# ---- 5-6：判出失败后回编队，停在蓝色编队 ----
 
 from waa.engine.nav_loop import back_to_squad  # noqa: E402
 from waa.engine.nav_policy import RoundTracker  # noqa: E402
@@ -1588,7 +1588,7 @@ def test_loop_registers_new_scheduler(tmp_path: Path, monkeypatch: pytest.Monkey
 @pytest.mark.parametrize(
     ("code", "msg"),
     [
-        ("entry_pause_not_armed", "勾了开局暂停却没挂上，没有点开始行动"),
+        ("entry_pause_not_armed", "勾了开局抢暂停却没挂上，没有点开始行动"),
         ("not_ready", "点了开始行动之后停止：游戏不在前台"),
         ("battle_start_missed", "没看到开局帧（倍速键跳亮），帧号不可信，已停止"),
     ],
@@ -1603,7 +1603,7 @@ def test_loop_round2_squad_fail_stops(
         squads=[(True, "battle_start", "看到开局帧"), (False, code, msg)],
     )
     assert "run2:start_frame=None" not in log  # 不打轴
-    assert log[-4:-1] == ["frame=0 deployed=0", "finish", "log_stop"]  # 收尾（撤开局暂停）
+    assert log[-4:-1] == ["frame=0 deployed=0", "finish", "log_stop"]  # 收尾（撤开局抢暂停）
     assert msg in log[-1]  # 网页红字
     assert nav.stopped and msg in (nav.stop_reason or "")
 
@@ -1641,7 +1641,7 @@ def test_loop_stop_during_trip_no_next(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_prepare_round_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """准备新一局：换时钟 → 预加载 → 新建执行器 → 挂开局暂停（回调是这一把新建的）。"""
+    """准备新一把：换时钟 → 预加载 → 新建执行器 → 挂开局抢暂停（回调是这一把新建的）。"""
     rt = _bare_runtime(tmp_path)
     pump = rt._clock_pump
     order: list[str] = []

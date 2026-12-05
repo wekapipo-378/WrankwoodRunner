@@ -23,7 +23,7 @@ class RoiTick:
     sign_roi: Any
     speed_white: bool = False
     # 倍速键白字区域（SPEED_WHITE_ROI）里最亮的灰度值 0..255；None = 没取到。
-    # 开局暂停的 speed 触发用它判"单帧从暗跳成纯白"（开局帧 S）。
+    # 开局抢暂停的 speed 触发用它判"单帧从暗跳成纯白"（开局帧 S）。
     speed_peak: int | None = None
     # 费用图标（白色菱形「C」，不透明）的白度 0..255；None = 没取到。
     # 选方向时游戏把底部 UI 调暗，费用条认满条的门槛跟着它变。

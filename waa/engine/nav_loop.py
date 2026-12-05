@@ -1,4 +1,4 @@
-"""自动重进的循环外壳：打完看结算判成败；判出失败就离开结算、进关，停在蓝色编队（5-6）。
+"""自动重开的循环外壳：打完看结算判成败；判出失败就回编队，停在蓝色编队（5-6）。
 
 循环有自己的停止标志：调度器正常离开战斗时也会置 ``stop_event``，不能拿它判断用户停止。
 看血线程只看不点、不 OCR；判结果要等调度器真正退出、收尾做完，再等结算稳定。
@@ -32,19 +32,19 @@ logger = logging.getLogger(__name__)
 WATCH_PERIOD_S = 0.3  # 看血线程多久看一次
 SETTLE_STABLE_S = 2.0  # 结算页出现后这么久没再闪回战斗画面才判
 SETTLE_TIMEOUT_S = 20.0  # 收尾做完后这么久等不到稳定的结算 = 读不准
-ICON_WAIT_S = 0.5  # 开局暂停从 IDLE 变成 ICON 最多等这么久
+ICON_WAIT_S = 0.5  # 开局抢暂停从 IDLE 变成 ICON 最多等这么久
 START_FRAME_WAIT_S = 15.0  # 点完开始行动最多等这么久看到开局帧
 LOOK_PERIOD_S = 0.1  # 编队页多久看一次
 START_POLL_S = 0.005  # 点完多久查一次开局帧：和老进图一样快，晚了轴的第一个动作会晚帧
-TRIP_LOOK_S = 0.3  # 离开结算、进关时多久看一次画面（和验收工具一样）
+TRIP_LOOK_S = 0.3  # 回编队时多久看一次画面（和验收工具一样）
 GEAR_POINT = (118, 30)  # 齿轮露出的上沿：WAA 的帧窗盖着齿轮中间
 QUIT_CONFIRM_POINT = (1440, 862)  # 放弃行动确认框右半边「放弃行动」
 QUIT_WAIT_S = 3.0  # 按 V / 点齿轮之后最多等这么久认出确认框
 QUIT_GONE_S = 8.0  # 点了「放弃行动」之后最多等这么久确认框消失
 OUTCOME_TEXT: dict[str, str] = {
-    "success": "成功（没扣血）",
-    "failed": "失败",
-    "unreadable": "读不准（没看清战斗结尾的血量）",
+    "success": "任务成功（没扣血）",
+    "failed": "任务失败",
+    "unreadable": "任务结果读不准（没看清战斗结尾的血量）",
 }
 
 
@@ -195,7 +195,7 @@ class NavLoop:
         self.stop_event.set()
 
     def round_problem(self, doc: Any) -> str | None:
-        """当前的轴还能不能接着自动重进：开了「结束后暂停」或换了关卡就不行。"""
+        """当前的轴还能不能接着自动重开：开了「结束后暂停」或换了关卡就不行。"""
         new = str(doc.meta.stage_code or "").strip()
         if new != self.stage_code:
             return f"关卡从 {self.stage_code} 换成了 {new or '（空）'}"
@@ -232,11 +232,11 @@ class NavLoop:
                 exit_reason, stop_requested=self.stopped, stop_reason=self.stop_reason
             )
             if not ok:
-                logger.info("自动重进停下：%s", text)
+                logger.info("自动重开停下：%s", text)
                 if self.watcher.error is not None:
                     logger.error("看血线程也出了问题：%s", self.watcher.error)
                 return False
-            logger.info("自动重进：%s，等结算画面判结果", text)
+            logger.info("自动重开：%s，等结算画面判结果", text)
             return self._wait_outcome()
         finally:
             self.watcher.stop()
@@ -245,23 +245,23 @@ class NavLoop:
         deadline = self._clock() + self._timeout_s
         while True:
             if self.stopped:
-                logger.info("自动重进停下：%s（等结算时）", self.stop_reason or "用户停止")
+                logger.info("自动重开停下：%s（等结算时）", self.stop_reason or "用户停止")
                 return False
             if self.watcher.error is not None:
                 self.error = self.watcher.error
                 self.request_stop()
-                logger.error("自动重进停下：%s", self.error)
+                logger.error("自动重开停下：%s", self.error)
                 return False
             now = self._clock()
             got = self.watcher.ready(now)
             if got is not None:
                 self.outcome = got
-                logger.info("自动重进：这一把结果：%s", OUTCOME_TEXT[got])
+                logger.info("自动重开：这一把%s", OUTCOME_TEXT[got])
                 return True
             if now >= deadline:
                 self.outcome = "unreadable"
                 logger.info(
-                    "自动重进：这一把结果：读不准（%.0f 秒等不到稳定的结算画面）",
+                    "自动重开：这一把任务结果读不准（%.0f 秒等不到稳定的结算画面）",
                     self._timeout_s,
                 )
                 return True
@@ -286,15 +286,15 @@ def start_from_squad(
     clock: Callable[[], float] = time.perf_counter,
     sleep: Callable[[float], None] = time.sleep,
 ) -> NavResult:
-    """自动重进从蓝色演习编队进图：只点 1 下，看到开局帧才算进图成功。
+    """自动重开从蓝色演习编队进图：只点 1 下，看到开局帧才算进图成功。
 
-    进来之前调度器、开局暂停已经准备好（``_prepare_round``）。顺序见
-    ``docs/stage_nav_plan.md`` 第 7 节：先把游戏切到前台一次（和老进图一样）→ 等开局暂停变成 ICON → 点前再认编队、归零、
+    进来之前调度器、开局抢暂停已经准备好（``_prepare_round``）。顺序见
+    ``docs/stage_nav_plan.md`` 第 7 节：先把游戏切到前台一次（和老进图一样）→ 等开局抢暂停变成 ICON → 点前再认编队、归零、
     清部署 → 点 1 下 → 最多 15 秒等开局帧。不用战斗识别 ``in_battle`` 判断进没进图。
-    点完出问题先撤开局暂停（免得 Esc 按到别的窗口）再停。
+    点完出问题先撤开局抢暂停（免得 Esc 按到别的窗口）再停。
 
     ``focus``：把游戏切到前台，切不过去返回原因。``look``：最新画面认出来的结果，还没有画面返回 None；``capture``：抓屏断了的原因。
-    ``entry_pause_state``：开局暂停的状态，没挂上返回 None。
+    ``entry_pause_state``：开局抢暂停的状态，没挂上返回 None。
     ``arm``：帧号归零、清部署列表；``start_state``：``ClockPump.battle_start_state``。
     """
 
@@ -306,23 +306,23 @@ def start_from_squad(
         return fail("focus_failed", f"{problem}，没有点开始行动")
     if entry_pause_wanted:
         if entry_pause_state() is None:
-            return fail("entry_pause_not_armed", "勾了开局暂停却没挂上，没有点开始行动")
+            return fail("entry_pause_not_armed", "勾了开局抢暂停却没挂上，没有点开始行动")
         deadline = clock() + ICON_WAIT_S
         while entry_pause_state() != "ICON":
             if stopped():
-                return fail("stopped", "自动重进已停，没有点开始行动")
+                return fail("stopped", "自动重开已停，没有点开始行动")
             if clock() >= deadline:
                 return fail(
                     "entry_pause_no_icon",
-                    f"开局暂停 {ICON_WAIT_S} 秒内没进入等开局的状态，没有点开始行动",
+                    f"开局抢暂停 {ICON_WAIT_S} 秒内没进入等开局的状态，没有点开始行动",
                 )
             sleep(0.02)
 
     def before_click() -> str | None:
         if stopped():
-            return "自动重进已停"
+            return "自动重开已停"
         if entry_pause_wanted and entry_pause_state() != "ICON":
-            return "开局暂停不在等开局的状态"
+            return "开局抢暂停不在等开局的状态"
         if in_battle():
             return "战斗识别认为已经在战斗中"
         arm()
@@ -331,7 +331,7 @@ def start_from_squad(
     flow = StartBattle(target, hands, before_click=before_click, on_event=on_event)
     while not flow.clicked:
         if stopped():
-            return fail("stopped", "自动重进已停，没有点开始行动")
+            return fail("stopped", "自动重开已停，没有点开始行动")
         problem = capture()
         if problem is not None:
             return fail("capture", problem)
@@ -354,7 +354,7 @@ def start_from_squad(
         problem = hands.problem()
         mouse = hands.mouse()
         if stopped():
-            result = fail("stopped", "点了开始行动之后自动重进停下")
+            result = fail("stopped", "点了开始行动之后自动重开停下")
         elif problem is not None:
             result = fail("not_ready", f"点了开始行动之后停止：{problem}")
         elif any(abs(a - b) > MOUSE_TOLERANCE_PX for a, b in zip(mouse, rest, strict=True)):
@@ -415,7 +415,7 @@ def _drive(
 ) -> NavResult:
     while True:
         if stopped():
-            return NavResult(False, "stopped", "自动重进已停")
+            return NavResult(False, "stopped", "自动重开已停")
         problem = capture()
         if problem is not None:
             return NavResult(False, "capture", problem)
@@ -454,7 +454,7 @@ def abandon_battle(
         deadline = clock() + timeout_s
         while True:
             if stopped():
-                return fail("stopped", "自动重进已停")
+                return fail("stopped", "自动重开已停")
             problem = capture()
             if problem is not None:
                 return fail("capture", problem)
@@ -476,7 +476,7 @@ def abandon_battle(
         return None
 
     if stopped():
-        return fail("stopped", "自动重进已停，没有放弃")
+        return fail("stopped", "自动重开已停，没有放弃")
     press_v()
     on_event("key", {"action": "按 V 调出放弃行动确认框"})
     got = wait(True, QUIT_WAIT_S)

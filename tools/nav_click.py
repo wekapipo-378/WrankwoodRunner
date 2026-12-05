@@ -1,4 +1,4 @@
-"""自动重进的验收工具，会真的点游戏，最多 2 下（`--start` 1 下）。要管理员，启动时输入 yes。按 F8 立刻停。
+"""自动重开的验收工具，会真的点游戏，最多 2 下（`--start` 1 下）。要管理员，启动时输入 yes。按 F8 立刻停。
 
 ``nav_click.py 1-7``（步骤 3）：自己打一把演习，打完它点掉失败页和失败的结算页，认到地图就停；
 成功（没扣血打赢）一下都不点。
@@ -150,7 +150,7 @@ def main(
     ask: Callable[[str], str] = input,
     admin: Callable[[], bool] = is_admin,
 ) -> int:
-    parser = argparse.ArgumentParser(description="自动重进验收工具（会真的点游戏）")
+    parser = argparse.ArgumentParser(description="自动重开验收工具（会真的点游戏）")
     parser.add_argument("code", nargs="?", default="1-7", help="目标关，如 1-7")
     parser.add_argument("--levels", type=Path, default=Path(LEVELS_PATH), help="levels.json 位置")
     which = parser.add_mutually_exclusive_group()

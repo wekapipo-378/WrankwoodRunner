@@ -1,4 +1,4 @@
-"""自动重进关卡的素材截图工具：只截图，不点击、不按键、不连本地服务。
+"""自动重开关卡的素材截图工具：只截图，不点击、不按键、不连本地服务。
 
 用法：输入素材编号（如 A1）回车，切到游戏按 F9 存一张；输入 q 退出。
 抓屏直接用 ``CaptureBus``，存下的图和识别程序看到的画面一致（无标题栏、不缩放）。
@@ -55,7 +55,7 @@ def size_notes(w: int, h: int) -> list[str]:
     """照样存，但要提醒用户的尺寸问题。"""
     notes = []
     if abs(w / h - 16 / 9) > ASPECT_TOLERANCE:
-        notes.append("画面不是 16:9，首版自动重进用不了这张")
+        notes.append("画面不是 16:9，首版自动重开用不了这张")
     if w < MIN_W or h < MIN_H:
         notes.append(f"画面小于 {MIN_W}x{MIN_H}，文字可能认不清")
     return notes

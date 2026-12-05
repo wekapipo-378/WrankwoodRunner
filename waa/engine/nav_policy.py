@@ -1,4 +1,4 @@
-"""自动重进关卡的判断规则：看到什么画面，会点哪里。
+"""自动重开关卡的判断规则：看到什么画面，会点哪里。
 
 只算不做：输入是 ``NavPage``（画面识别结果）和目标关，输出是「会点 / 等 / 停 / 成功」。
 规则见 ``docs/stage_nav_plan.md`` 第 3~5 节。坐标都是 1920x1080。
@@ -114,8 +114,8 @@ def decide(page: NavPage, target: Target, outcome: Outcome = "unreadable") -> De
         if outcome == "success":
             return Decision("done", "", None, ("没扣血打赢，停在结算页",))
         if outcome == "failed":
-            return _click("settle", "结算页点空白", BLANK_POINT, "这一把失败，继续下一把")
-        return _stop("这一把结果读不准（没看清战斗结尾的血量）")
+            return _click("settle", "结算页点空白", BLANK_POINT, "任务失败，继续下一把")
+        return _stop("任务结果读不准（没看清战斗结尾的血量）")
     if page.kind == "map":
         hits = [n for n in page.nodes if n.code == target.code]
         if len(hits) == 1:
