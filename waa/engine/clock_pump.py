@@ -28,9 +28,10 @@ PREVIEW_RATES: list[float] = [50.0, 100.0, 110.0]
 WINDOW_POLL_INTERVAL_S: float = 1.5
 STAGE_POLL_INTERVAL_S: float = 0.5
 OCR_POLL_INTERVAL_S: float = 0.4  # 暂停（面板打开）时：0.4 秒看一次
-# 跑图时面板根本没打开，识字也读不到东西，却和采帧抢 CPU：实机 18:26 那把采帧中位从
-# 16.7ms 掉到 33.4ms。所以跑图时降到 1.2 秒一次。
-OCR_POLL_INTERVAL_RUNNING_S: float = 1.2
+# 跑图时面板根本没打开，识字读不到东西，却和采帧抢 CPU：实机对比（同一台机、同一条轴）
+# WinRT 18:34 采帧 16.7ms / RapidOCR 18:31 采帧 33.4ms，降到 1.2 秒一次也没救。
+# 所以跑图时干脆不做后台识字；暂停时仍按 0.4 秒一次（面板条件要用）。
+OCR_POLL_WHILE_RUNNING: bool = False
 VALID_CLOCK_MODES: tuple[ClockMode, ...] = ("cost_bar", "logic_icon", "hybrid")
 
 
@@ -513,8 +514,8 @@ class ClockPump:
             clk.in_battle
             and pkt is not None
             and pkt.bgr is not None
-            and (now - self._last_ocr_poll_mono)
-            >= (OCR_POLL_INTERVAL_RUNNING_S if clk.running else OCR_POLL_INTERVAL_S)
+            and (not clk.running or OCR_POLL_WHILE_RUNNING)
+            and (now - self._last_ocr_poll_mono) >= OCR_POLL_INTERVAL_S
         ):
             self._last_ocr_poll_mono = now
             self._ocr_service.submit(pkt.bgr, geom=pkt.geom)
