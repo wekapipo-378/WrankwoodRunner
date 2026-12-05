@@ -680,6 +680,7 @@ def test_step_one_frame_advances_and_supports_blind_step() -> None:
         input_win32=MockInputWin32(),
         state_store=store,
         geometry=geom,
+        step_method="touch",  # 这条按「第二下触屏点完走一帧」写的
     )
     delta = prim.step_one_frame(require_bullet=True, period=0.04)
     assert delta == 1
@@ -716,6 +717,7 @@ def test_step_one_frame_advances_and_supports_blind_step() -> None:
         input_win32=MockInputWin32(),
         state_store=store_os,
         geometry=geom,
+        step_method="touch",
     )
     with pytest.raises(RuntimeError, match="过帧过冲"):
         prim_os.step_one_frame(require_bullet=True, allow_overshoot=False, period=0.04)
@@ -983,25 +985,8 @@ def test_pause_default_is_esc() -> None:
     assert touch.events == []
 
 
-def test_step_default_uses_touch_taps() -> None:
-    """步进默认触屏：点左（继续）+ 点右（暂停），一次键盘都不按。"""
-    geom = ViewportGeometry.from_16_9(1920, 1080)
-    store = BattleStateStore()
-    store.update_tick(*_make_tick(1, running=False))
-    touch = MockTouch()
-    keyboard = MockInputWin32()
-    prim = ActionPrimitives(
-        touch=touch, input_win32=keyboard, state_store=store, geometry=geom
-    )
-    assert prim.step_method == "touch"
-    prim._step_tap("continue")
-    prim._step_tap("pause")
-    assert [e[0] for e in touch.events] == ["tap", "tap"]
-    assert keyboard.keys == []
-
-
-def test_step_can_use_esc() -> None:
-    """step_method="esc" 时两下都按 Esc（待实测：同键两次会不会被游戏合并）。"""
+def test_step_can_still_use_touch() -> None:
+    """step_method="touch"：点左（继续）+ 点右（暂停），一次键盘都不按。"""
     geom = ViewportGeometry.from_16_9(1920, 1080)
     store = BattleStateStore()
     store.update_tick(*_make_tick(1, running=False))
@@ -1012,8 +997,25 @@ def test_step_can_use_esc() -> None:
         input_win32=keyboard,
         state_store=store,
         geometry=geom,
-        step_method="esc",
+        step_method="touch",
     )
+    prim._step_tap("continue")
+    prim._step_tap("pause")
+    assert [e[0] for e in touch.events] == ["tap", "tap"]
+    assert keyboard.keys == []
+
+
+def test_step_default_is_esc() -> None:
+    """默认步进按 Esc 两下（2026-12-05 试跑用；待实测会不会被游戏合并）。"""
+    geom = ViewportGeometry.from_16_9(1920, 1080)
+    store = BattleStateStore()
+    store.update_tick(*_make_tick(1, running=False))
+    touch = MockTouch()
+    keyboard = MockInputWin32()
+    prim = ActionPrimitives(
+        touch=touch, input_win32=keyboard, state_store=store, geometry=geom
+    )
+    assert prim.step_method == "esc"
     prim._step_tap("continue")
     prim._step_tap("pause")
     assert [k for k, _vk in keyboard.keys] == ["down", "up", "down", "up"]
