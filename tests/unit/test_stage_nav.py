@@ -146,16 +146,6 @@ def test_page_must_be_steady_before_click():
     assert r.hands.clicks == [] and r.result is None
 
 
-def test_moving_mouse_holds_the_click_until_it_rests():
-    r = _leaked()
-    for i in range(20):
-        r.hands.pos = (700 + 10 * i, 500)
-        r.play(SETTLE, 0.3)
-    assert r.hands.clicks == [] and r.result is None
-    r.play(SETTLE, 1.5)
-    assert r.hands.clicks == [BLANK_POINT]
-
-
 def test_blocked_hands_stop_without_click():
     r = _leaked()
     r.hands.blocked = "游戏不在前台"
@@ -218,24 +208,21 @@ def test_detail_after_settle_stops():
     assert r.code() == "unexpected_page" and not r.result.ok
 
 
-def test_user_mouse_after_click_stops():
-    r = _leaked().play(SETTLE, 3)
-    assert r.hands.clicks and r.result is None
-    r.hands.pos = (400, 400)
-    r.play(BLIND, 0.3)
-    assert r.code() == "user_mouse"
-
-
-def test_user_mouse_during_click_stops():
-    r = _leaked()
-    r.hands.jerk_on_click = True
-    r.play(SETTLE, 5)
-    assert len(r.hands.clicks) == 1 and r.code() == "user_mouse"
-
-
 def test_mouse_parked_by_program_does_not_count_as_user():
     r = _Run().play(CLEAN, 3).play(FAILED, 3).play(BLIND, 1.5).play(SETTLE, 4)
     assert r.result is None and len(r.hands.clicks) == 2
+
+
+def test_mouse_moving_neither_holds_nor_stops():
+    """用户 2026-12-05 定：不管鼠标，要停按 F8。"""
+    r = _leaked()
+    for i in range(10):
+        r.hands.pos = (700 + 10 * i, 500)
+        r.play(SETTLE, 0.3)
+    assert r.hands.clicks == [BLANK_POINT]
+    r.hands.pos = (400, 400)
+    r.play(BLIND, 2).play(MAP, 2)
+    assert r.code() == "on_map"
 
 
 def test_only_the_two_blank_clicks_are_allowed():
@@ -286,7 +273,7 @@ def test_enter_uses_latest_node_position():
     for i in range(8):
         r.play(NavPage("map", nodes=(MapNode("1-7", 959 - i, 338, 0.9, 0.9),)), 0.3)
     (x, _y), *rest = r.hands.clicks
-    assert not rest and x <= 959 - 4
+    assert not rest and x < 959  # 用最新一次读到的位置，不是第一次的
 
 
 @pytest.mark.parametrize(("page", "word"), [(NO_NODE, "找不到"), (TWO, "不唯一")])
@@ -311,10 +298,10 @@ def test_enter_short_bad_reading_is_tolerated():
     assert r.hands.clicks == [NODE, PRACTICE]
 
 
-def test_enter_bad_reading_restarts_the_dwell():
+def test_enter_bad_reading_restarts_the_count():
     r = _at_detail()
     for _ in range(3):
-        r.play(DETAIL, 0.9).play(NO_NAME, 0.6)
+        r.play(DETAIL, 0.3).play(NO_NAME, 0.6)  # 只认出一次就又读坏：不点
     assert r.hands.clicks == [NODE]
 
 
@@ -354,23 +341,6 @@ def test_enter_no_reaction_and_timeouts():
 def test_enter_back_on_map_is_not_clicked_again():
     r = _at_detail().play(MAP, 3)
     assert r.hands.clicks == [NODE] and r.code() == "again"
-
-
-def test_enter_user_mouse_after_click_stops():
-    r = _at_detail()
-    r.hands.pos = (400, 400)
-    r.play(DETAIL, 3)
-    assert r.hands.clicks == [NODE] and r.code() == "user_mouse"
-
-
-def test_moving_mouse_is_logged_before_the_click():
-    r = _enter()
-    for i in range(10):
-        r.hands.pos = (700 + 10 * i, 500)
-        r.play(MAP, 0.3)
-    assert r.hands.clicks == [] and r.events.count("mouse_wait") == 1
-    r.play(MAP, 1.8)
-    assert r.hands.clicks == [NODE] and r.events[-1] != "mouse_wait"
 
 
 # ---- 开始：编队 → 战斗 -----------------------------------------------------
@@ -429,15 +399,15 @@ def test_start_stops_on_other_pages(page, code):
     assert r.code() == ("in_battle" if page is CLEAN else code)
 
 
-def test_start_short_wrong_color_restarts_the_dwell():
+def test_start_short_wrong_color_restarts_the_count():
     r = _start()
     for _ in range(5):
-        r.play(SQUAD, 0.9).play(NavPage("squad", squad_mode=None), 0.6)
+        r.play(SQUAD, 0.3).play(NavPage("squad", squad_mode=None), 0.6)
     assert r.hands.clicks == [] and r.result is None
 
 
 def test_start_no_reaction_and_timeout_do_not_click_again():
-    r = _started().play(SQUAD, 7)
+    r = _started().play(SQUAD, 6)
     assert r.result is None  # 没到 8 秒
     r.play(SQUAD, 30)
     assert r.hands.clicks == [SQUAD_START_POINT] and r.code() == "no_reaction"
@@ -448,19 +418,6 @@ def test_start_no_reaction_and_timeout_do_not_click_again():
 def test_start_back_on_squad_is_not_clicked_again():
     r = _started().play(FIXED, 1.5).play(SQUAD, 3)
     assert r.hands.clicks == [SQUAD_START_POINT] and r.code() == "again"
-
-
-def test_start_moving_mouse_holds_the_click_then_stops_after_it():
-    r = _start()
-    for i in range(20):
-        r.hands.pos = (700 + 10 * i, 500)
-        r.play(SQUAD, 0.3)
-    assert r.hands.clicks == [] and r.result is None
-    r.play(SQUAD, 1.5)
-    assert r.hands.clicks == [SQUAD_START_POINT]
-    r.hands.pos = (400, 400)
-    r.play(BLIND, 0.3)
-    assert r.code() == "user_mouse"
 
 
 def test_start_losing_foreground_stops_before_and_after_the_click():
@@ -480,8 +437,8 @@ def test_start_before_click_runs_once_right_before_the_click():
     r = _start()
     r.hands = hands
     r.nav = StartBattle(T, hands, before_click=lambda: seen.append(list(hands.clicks)))
-    r.play(SQUAD, 0.9)
-    assert seen == []
+    r.play(SQUAD, 0.3)
+    assert seen == []  # 只认出一次
     r.play(SQUAD, 3)
     assert seen == [[]] and hands.clicks == [SQUAD_START_POINT]
 
@@ -755,19 +712,3 @@ def test_leave_with_clean_tracker_is_success_no_click():
     r.nav = LeaveBattle(T, r.hands, tracker=tracker)
     r.play(SETTLE, 10)
     assert r.hands.clicks == [] and r.code() == "success"
-
-
-def test_enter_keeps_watching_parked_mouse():
-    r = _Run(EnterStage)
-    r.nav = EnterStage(T, r.hands, parked=PARK)
-    r.hands.pos = (PARK[0] + 40, PARK[1])  # 两段之间用户动了鼠标
-    r.play(MAP, 3)
-    assert r.hands.clicks == [] and r.code() == "user_mouse"
-
-
-def test_enter_parked_mouse_still_clicks():
-    r = _Run(EnterStage)
-    r.nav = EnterStage(T, r.hands, parked=PARK)
-    r.hands.pos = PARK
-    r.play(MAP, 3)
-    assert r.nav.clicked == ["点目标关"]

@@ -560,6 +560,52 @@ def test_out_of_battle_auto_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     assert any(ev.kind == "auto_stop" for ev in bus.recent(50))
 
 
+def _late_skill_sched(monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    doc = AxisDocument(
+        settings=AxisSettings(end_pause=True),
+        actions=[AxisAction(id="sk_late", frame=500, kind="skill", unit="桃金娘", pos="D4")],
+    )
+    proj = FakeProjector({"D4": ((3, 3), (0.50, 0.50), (0.52, 0.50))})
+    return _make_wired_scheduler(doc, frame=100, projector=proj)
+
+
+def test_failed_page_leaves_without_waiting_3s(monkeypatch: pytest.MonkeyPatch) -> None:
+    sched, store, bus, clk, *_ = _late_skill_sched(monkeypatch)
+
+    def _failed_page() -> None:
+        time.sleep(0.03)
+        clk.set_state(frame=100, in_battle=False, out_of_battle_s=0.5, running=False, store=store)
+        sched.request_leave()
+
+    t = threading.Thread(target=_failed_page, daemon=True)
+    t.start()
+    sched.run(start_frame=100)
+    t.join(timeout=2.0)
+    assert sched.exit_reason == "out_of_battle"
+    assert any(ev.kind == "auto_stop" for ev in bus.recent(50))
+
+
+def test_failed_page_ignored_while_still_in_battle(monkeypatch: pytest.MonkeyPatch) -> None:
+    sched, store, _bus, clk, *_ = _late_skill_sched(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def _misread_then_leave() -> None:
+        time.sleep(0.03)
+        sched.request_leave()  # 战斗界面还在：不该收尾
+        time.sleep(0.1)
+        seen["stopped"] = sched.stop_event.is_set()
+        clk.set_state(frame=100, in_battle=False, out_of_battle_s=3.2, running=False, store=store)
+
+    t = threading.Thread(target=_misread_then_leave, daemon=True)
+    t.start()
+    sched.run(start_frame=100)
+    t.join(timeout=2.0)
+    assert seen["stopped"] is False
+    assert sched.exit_reason == "out_of_battle"
+
+
 # ---- 6. F6 Manual Pause + Hot Update Axis ----
 
 

@@ -330,6 +330,22 @@ def test_failed_page_is_failed_at_once() -> None:
     assert w.ready(0.6) == "failed"
 
 
+def test_failed_page_calls_on_failed_once() -> None:
+    calls: list[int] = []
+    w = RoundWatcher(_NoDetector(), _GoodBus(), on_failed=lambda: calls.append(1))  # type: ignore[arg-type]
+    for t, page in [(0.0, _hud("clean")), (0.3, NavPage("failed")), (0.6, NavPage("failed")), (0.9, NavPage("failed"))]:
+        w.feed(page, t)
+    assert calls == [1]
+
+
+def test_failed_glimpse_does_not_call_on_failed() -> None:
+    calls: list[int] = []
+    w = RoundWatcher(_NoDetector(), _GoodBus(), on_failed=lambda: calls.append(1))  # type: ignore[arg-type]
+    for t, page in [(0.0, NavPage("failed")), (0.3, NavPage("unknown")), (0.6, NavPage("failed"))]:
+        w.feed(page, t)
+    assert calls == []
+
+
 def test_no_settle_keeps_waiting() -> None:
     w = _watcher([(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, NavPage("unknown"))])
     assert w.ready(30.0) is None
@@ -1089,7 +1105,7 @@ def test_lost_foreground_after_click_disarms() -> None:
     assert s.log == ["focus", "arm", "click", "disarm"]
 
 
-def test_mouse_moved_after_click_disarms() -> None:
+def test_mouse_moved_after_click_is_ignored() -> None:
     s = _Squad()
     s.start_at = 6.0
     orig = s.sleep
@@ -1101,8 +1117,7 @@ def test_mouse_moved_after_click_disarms() -> None:
 
     s.sleep = jerk  # type: ignore[method-assign]
     r = s.run()
-    assert r.code == "user_mouse"
-    assert s.log == ["focus", "arm", "click", "disarm"]
+    assert r.ok and r.code == "battle_start"  # 不管鼠标，要停按 F8
 
 
 def test_start_frame_missed_disarms() -> None:
@@ -1342,7 +1357,7 @@ def test_trip_stop_midway() -> None:
     assert r.code == "stopped" and len(s.clicks) == 2
 
 
-def test_trip_mouse_moved_between_leave_and_enter() -> None:
+def test_trip_mouse_moved_between_leave_and_enter_is_ignored() -> None:
     s = _Trip()
     real_sleep = s.sleep
 
@@ -1353,7 +1368,7 @@ def test_trip_mouse_moved_between_leave_and_enter() -> None:
 
     s.sleep = sleep  # type: ignore[method-assign]
     r = s.run()
-    assert r.code == "user_mouse" and len(s.clicks) == 2
+    assert r.ok and r.code == "on_squad" and len(s.clicks) == 4
 
 
 def test_trip_lost_foreground_stops() -> None:

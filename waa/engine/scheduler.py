@@ -294,6 +294,8 @@ class AxisScheduler:
         # 自动重开「扣多少血就重开」：手上的动作做完就退出，不再开始新动作
         self._abandon = threading.Event()
         self.abandon_text = ""
+        # 自动重开：看血线程认出失败页 → 帧时钟也说不在战斗里就马上收尾，不等满 3 秒
+        self._result_page = threading.Event()
 
         self._doc_lock = threading.RLock()
         self._pending: list[AxisAction] = []
@@ -337,6 +339,10 @@ class AxisScheduler:
         """扣血到了设定值：手上这个动作做完就退出（``exit_reason="abandon"``）；等下一个动作时立刻退出。"""
         self.abandon_text = text
         self._abandon.set()
+
+    def request_leave(self) -> None:
+        """看到失败页：帧时钟说不在战斗里时立刻按「离开战斗」收尾；还在战斗里就不管。"""
+        self._result_page.set()
 
     def _check_abandon(self) -> None:
         if not self._abandon.is_set():
@@ -470,8 +476,14 @@ class AxisScheduler:
         snap = self._clock_snap()
         if snap.in_battle:
             self._battle_seen = True
-        elif self._battle_seen and snap.out_of_battle_s >= OUT_OF_BATTLE_STOP_S:
-            msg = f"离开战斗超过 {OUT_OF_BATTLE_STOP_S:.1f}s，已自动停止"
+        elif self._battle_seen and (
+            snap.out_of_battle_s >= OUT_OF_BATTLE_STOP_S or self._result_page.is_set()
+        ):
+            msg = (
+                "看到失败页、已不在战斗中，已自动停止"
+                if snap.out_of_battle_s < OUT_OF_BATTLE_STOP_S
+                else f"离开战斗超过 {OUT_OF_BATTLE_STOP_S:.1f}s，已自动停止"
+            )
             if self.leave_battle_is_normal:
                 logger.info(msg)
             else:

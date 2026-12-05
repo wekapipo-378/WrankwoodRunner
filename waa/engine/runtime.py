@@ -645,7 +645,17 @@ class WaaRuntime:
     def _round_watcher(self, bus: CaptureBus, leak_limit: int) -> RoundWatcher:
         watcher = RoundWatcher(NavDetector(), bus, leak_limit=leak_limit)
         watcher.on_over_limit = lambda count: self._on_over_limit(leak_limit, count)
+        watcher.on_failed = self._on_failed_page
         return watcher
+
+    def _on_failed_page(self) -> None:
+        """看血线程叫：认出失败页，让这一把的调度器一离开战斗就收尾（不等满 3 秒）。"""
+        with self._lock:
+            nav, scheduler = self._nav_loop, self._scheduler
+        if nav is None or scheduler is None or nav.stopped or not nav.in_battle:
+            return
+        logger.info("自动重开：看到失败页，不等离开战斗 3 秒，马上收尾")
+        scheduler.request_leave()
 
     def _on_over_limit(self, limit: int, count: int | None) -> None:
         """看血线程叫：扣血到了设定值，让这一把的调度器做完手上的动作就退出。"""

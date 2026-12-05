@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from .nav_policy import Outcome, RoundTracker, Target
 from .scheduler import EXIT_REASON_TEXT
 from .stage_nav import (
-    MOUSE_TOLERANCE_PX,
     EnterStage,
     LeaveBattle,
     NavHands,
@@ -36,7 +35,7 @@ ICON_WAIT_S = 0.5  # 开局抢暂停从 IDLE 变成 ICON 最多等这么久
 START_FRAME_WAIT_S = 15.0  # 点完开始行动最多等这么久看到开局帧
 LOOK_PERIOD_S = 0.1  # 编队页多久看一次
 START_POLL_S = 0.005  # 点完多久查一次开局帧：和老进图一样快，晚了轴的第一个动作会晚帧
-TRIP_LOOK_S = 0.3  # 回编队时多久看一次画面（和验收工具一样）
+TRIP_LOOK_S = 0.15  # 回编队时多久看一次画面（2026-12-05 从 0.3 调快；识别一次约 10~60 毫秒）
 GEAR_POINT = (118, 30)  # 齿轮露出的上沿：WAA 的帧窗盖着齿轮中间
 QUIT_CONFIRM_POINT = (1440, 862)  # 放弃行动确认框右半边「放弃行动」
 QUIT_WAIT_S = 3.0  # 按 V / 点齿轮之后最多等这么久认出确认框
@@ -89,10 +88,12 @@ class RoundWatcher:
         clock: Callable[[], float] = time.perf_counter,
         leak_limit: int = 1,
         on_over_limit: Callable[[int | None], None] | None = None,
+        on_failed: Callable[[], None] | None = None,
     ) -> None:
         self._detector = detector
         self.leak_limit = leak_limit
         self.on_over_limit = on_over_limit  # 扣血到了设定值时叫一次，参数是读到的 N
+        self.on_failed = on_failed  # 连续两次认出失败页时叫一次（不用再等离开战斗 3 秒）
         self._bus = bus
         self._period_s = period_s
         self._clock = clock
@@ -101,6 +102,7 @@ class RoundWatcher:
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
         self._fired = False
+        self._failed_fired = False
         self.error: str | None = None
 
     def start(self) -> None:
@@ -140,8 +142,12 @@ class RoundWatcher:
             fire = not self._fired and self._tracker.over_limit(self.leak_limit)
             self._fired = self._fired or fire
             count = self._tracker.leak_count
+            failed = not self._failed_fired and self._tracker.failed
+            self._failed_fired = self._failed_fired or failed
         if fire and self.on_over_limit is not None:
             self.on_over_limit(count)
+        if failed and self.on_failed is not None:
+            self.on_failed()
 
     @property
     def tracker(self) -> RoundTracker:
@@ -345,20 +351,16 @@ def start_from_squad(
         if not flow.clicked:
             sleep(LOOK_PERIOD_S)
 
-    rest = hands.mouse()
     deadline = clock() + START_FRAME_WAIT_S
     while True:
         state = start_state()
         if state == "started":
             return NavResult(True, "battle_start", "看到开局帧，进图成功")
         problem = hands.problem()
-        mouse = hands.mouse()
         if stopped():
             result = fail("stopped", "点了开始行动之后自动重开停下")
         elif problem is not None:
             result = fail("not_ready", f"点了开始行动之后停止：{problem}")
-        elif any(abs(a - b) > MOUSE_TOLERANCE_PX for a, b in zip(mouse, rest, strict=True)):
-            result = fail("user_mouse", "点了开始行动之后鼠标被动了，已停止")
         elif (problem := capture()) is not None:
             result = fail("capture", problem)
         elif state == "missed":
@@ -391,16 +393,16 @@ def back_to_squad(
     sleep: Callable[[float], None] = time.sleep,
 ) -> NavResult:
     """判出失败之后：离开结算（失败页、结算页各 1 下）→ 进关（目标关、演习各 1 下），
-    认到蓝色演习编队就停，不点开始行动。最多 4 下，不补点。
+    认到蓝色演习编队就停，不点开始行动。每页 1 下（结算页最多补 3 下）。
 
     调度器退出、收尾做完、看血线程停了之后才能叫。``tracker`` 是这一把看血的记录，
-    ``LeaveBattle`` 接着用它判成败、决定点不点。进关时接着盯离开结算时鼠标停的位置。
+    ``LeaveBattle`` 接着用它判成败、决定点不点。
     """
     leave = LeaveBattle(target, hands, tracker=tracker, on_event=on_event)
     result = _drive(leave, look=look, capture=capture, stopped=stopped, clock=clock, sleep=sleep)
     if not result.ok or result.code != "on_map":
         return result
-    enter = EnterStage(target, hands, on_event=on_event, parked=leave.parked)
+    enter = EnterStage(target, hands, on_event=on_event)
     return _drive(enter, look=look, capture=capture, stopped=stopped, clock=clock, sleep=sleep)
 
 

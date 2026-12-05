@@ -431,6 +431,23 @@ def stop() -> int:
     return 0
 
 
+def _kind(page: Any) -> str:
+    """画面种类；看得到战斗 HUD 的未知画面算 battle。"""
+    if page is None:
+        return "unknown"
+    return "battle" if page.kind == "unknown" and page.hud is not None else page.kind
+
+
+def _wait_page_change(look: Callable[[], Any], was: str, timeout_s: float) -> None:
+    """点完等画面连续两次不是 ``was``；超时就回去重新判断（结算页刚出来时点了会没反应）。"""
+    hits, deadline = 0, time.time() + timeout_s
+    while time.time() < deadline:
+        hits = hits + 1 if _kind(look()) != was else 0
+        if hits >= 2:
+            return
+        time.sleep(0.15)
+
+
 def back(code: str, *, max_clicks: int = 8, timeout_s: float = 40.0) -> int:
     """同一种画面连续认出两次才点 1 下；点完等画面变；认不出就等，超时停。"""
     from waa.perception import OcrService
@@ -462,10 +479,10 @@ def back(code: str, *, max_clicks: int = 8, timeout_s: float = 40.0) -> int:
                 if click([point]) != 0:
                     return 1
                 clicks, last = clicks + 1, None
-                time.sleep(1.5)
+                _wait_page_change(look, _kind(page), 3.0)  # 游戏换好画面就接着走，不再固定睡 1.5 秒
                 continue
             last = (page.kind, point) if action == "click" else None
-            time.sleep(0.4)
+            time.sleep(0.15)
         print(f"停下：{timeout_s:.0f} 秒没走到编队（{one_line(look())}）")
         return 1
     finally:

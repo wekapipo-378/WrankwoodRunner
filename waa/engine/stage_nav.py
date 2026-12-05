@@ -5,7 +5,7 @@
 ``StartBattle``（步骤 5）：蓝色演习编队点开始行动，认到战斗就停。
 
 画面、鼠标、时间都从外面传进来，离线能测。规矩见 ``docs/stage_nav_plan.md`` 第 3 节：
-认出才点、连续两次一致才点、每步只点 1 次不补点，任何一条不满足就停。
+认出才点、连续两次一致才点、每步只点 1 次不补点（结算页例外），任何一条不满足就停。不管鼠标动没动。
 """
 
 from __future__ import annotations
@@ -23,10 +23,8 @@ ENTER_ACTIONS = ("点目标关", "点演习")
 START_ACTIONS = ("编队点开始行动",)
 DWELL_S = 1.0  # 同一画面稳定这么久才点（失败页）
 SETTLE_DWELL_S = 2.0  # 结算页动画长：1 秒就点会没反应（实机 run_20261205_114046）
-MOUSE_STILL_S = 1.0  # 点之前鼠标要静止这么久
 NO_REACTION_S = 8.0  # 点完还是同一画面
 NEXT_PAGE_S = 20.0  # 点完离开了，但没等到下一个画面
-MOUSE_TOLERANCE_PX = 3
 REFUSE_S = 5.0  # 进关、开始时同一画面连着这么久都不对才停
 RETRY_GAP_S = 1.5  # 结算页点完这么久还在（且刚连续两次认出）才补点；点有效时 0.33 秒就离开
 MAX_RETRIES = 3  # 结算页最多补点几次（用户 2026-12-05 定；结算页出来后约 4~5 秒内点了游戏不理）
@@ -57,12 +55,8 @@ class NavResult:
     message: str
 
 
-def _near(a: Point, b: Point) -> bool:
-    return all(abs(p - q) <= MOUSE_TOLERANCE_PX for p, q in zip(a, b, strict=True))
-
-
 class _ClickFlow:
-    """两个流程共用：看鼠标、等画面离开、点一下、记日志。"""
+    """几个流程共用：等画面稳定、点一下、等画面离开、记日志。"""
 
     allowed: tuple[str, ...] = ()
     dwell_s = DWELL_S
@@ -77,9 +71,8 @@ class _ClickFlow:
         hands: NavHands,
         *,
         on_event: Callable[[str, dict[str, Any]], None] = lambda _name, _data: None,
-        parked: Point | None = None,
     ) -> None:
-        """``parked``：上一段流程把鼠标停在哪；给了就从一开始盯着它，动了就停。"""
+        """不管鼠标动没动（用户 2026-12-05 定：要停按 F8）；点完照旧把鼠标挪开，免得挡识别。"""
         self.target = target
         self.clicked: list[str] = []
         self._hands = hands
@@ -89,10 +82,6 @@ class _ClickFlow:
         self._hud_hits = 0
         self._steady: tuple[str, str] | None = None  # 正在稳定的 (画面, 动作)
         self._steady_since = 0.0
-        self._held_since: float | None = None  # 只差鼠标静止，从什么时候开始等的
-        self._mouse_at: Point | None = None
-        self._mouse_since = 0.0
-        self._parked = parked
         self._pending: str | None = None  # 点过之后还没离开的画面
         self._left_hits = 0
         self._click_at = 0.0
@@ -103,24 +92,11 @@ class _ClickFlow:
         self._bad_kind: str | None = None  # 连着不对的画面
         self._bad_since = 0.0
 
-    @property
-    def parked(self) -> Point | None:
-        """点完后鼠标停的位置；还没点过是 None（或上一段交过来的位置）。"""
-        return self._parked
-
     def feed(self, page: NavPage, t: float) -> NavResult | None:
         raise NotImplementedError
 
     def _before_click(self) -> str | None:
         """鼠标点下去之前最后一步；返回原因就不点。"""
-        return None
-
-    def _watch_mouse(self, t: float) -> NavResult | None:
-        mouse = self._hands.mouse()
-        if self._parked is not None and not _near(mouse, self._parked):
-            return self._fail("user_mouse", "鼠标动了，已停止")
-        if self._mouse_at is None or not _near(mouse, self._mouse_at):
-            self._mouse_at, self._mouse_since = mouse, t
         return None
 
     def _watch_hud(self, page: NavPage) -> bool:
@@ -180,13 +156,11 @@ class _ClickFlow:
             return self._fail("not_ready", f"没有补点：{problem}")
         self._retries += 1
         self._last_click_at, self._same_hits = t, 0
-        at = self._hands.click(self._pending_point)
-        moved = not _near(self._hands.mouse(), at)
-        if not moved:
-            self._parked = self._hands.park()
+        self._hands.click(self._pending_point)
+        self._hands.park()
         data = {"page": page.kind, "n": self._retries, "since_first_s": round(t - self._click_at, 2)}
         self._event("retry_click", data)
-        return self._fail("user_mouse", "补点的时候鼠标被动了，已停止") if moved else None
+        return None
 
     def _click_when_steady(self, page: NavPage, done: Decision, t: float) -> NavResult | None:
         if done.action not in self.allowed:
@@ -195,13 +169,8 @@ class _ClickFlow:
             return self._fail("again", f"已经点过一次「{done.action}」又回到这个画面，已停止")
         key = (page.kind, done.action)
         if self._steady != key:
-            self._steady, self._steady_since, self._held_since = key, t, None
+            self._steady, self._steady_since = key, t
         if t - self._steady_since < self.page_dwell_s.get(page.kind, self.dwell_s):
-            return None
-        if t - self._mouse_since < MOUSE_STILL_S:
-            if self._held_since is None:
-                self._held_since = t
-                self._event("mouse_wait", {"action": done.action})
             return None
         return self._click(page, done, t)
 
@@ -209,8 +178,6 @@ class _ClickFlow:
         problem = self._hands.problem()
         if problem is not None:
             return self._fail("not_ready", f"没有点：{problem}")
-        if self._mouse_at is None or not _near(self._hands.mouse(), self._mouse_at):
-            return None  # 刚动了一下，重新等它静止
         problem = self._before_click()
         if problem is not None:
             return self._fail("not_ready", f"没有点：{problem}")
@@ -219,15 +186,11 @@ class _ClickFlow:
         self._pending, self._left_hits, self._click_at = page.kind, 0, t
         self._pending_point, self._last_click_at, self._retries, self._same_hits = done.point, t, 0, 0
         self._steady = None
-        at = self._hands.click(done.point)
-        moved = not _near(self._hands.mouse(), at)
-        if not moved:
-            self._parked = self._hands.park()
-        # 记录要存图，比较慢，放在点完之后，免得检查完鼠标又隔一会儿才点
-        held = None if self._held_since is None else round(t - self._held_since, 2)
-        data = {"action": done.action, "point": done.point, "page": page.kind}
-        self._event("click", data | {"mouse_held_s": held})
-        return self._fail("user_mouse", "点的时候鼠标被动了，已停止") if moved else None
+        self._hands.click(done.point)
+        self._hands.park()
+        # 记录要存图，比较慢，放在点完之后
+        self._event("click", {"action": done.action, "point": done.point, "page": page.kind})
+        return None
 
     def _refuse_if_lasting(self, page: NavPage, done: Decision, t: float) -> NavResult | None:
         """切换画面时会短暂认成「不对」，连着 ``REFUSE_S`` 都不对才停。"""
@@ -271,9 +234,6 @@ class LeaveBattle(_ClickFlow):
 
     def feed(self, page: NavPage, t: float) -> NavResult | None:
         self._round.feed(page, t)
-        stopped = self._watch_mouse(t)
-        if stopped is not None:
-            return stopped
         seen_battle = self._watch_hud(page)
         if not self._in_round:  # 还没看到战斗：什么都不做
             if seen_battle:
@@ -304,7 +264,7 @@ class EnterStage(_ClickFlow):
     """从地图走到编队页：点目标关 → 核对详情 → 点演习 → 认到蓝色编队就停。"""
 
     allowed = ENTER_ACTIONS
-    dwell_s = 0.5  # 地图、详情没有动画
+    dwell_s = 0.0  # 地图、详情：连续两次认出一致就点（用户 2026-12-05 定）
     no_reaction_s = 5.0
     next_page_s = 12.0  # 等下一个画面，加上核对不过的 REFUSE_S
 
@@ -312,9 +272,6 @@ class EnterStage(_ClickFlow):
     _needs = {"map": (), "detail": ENTER_ACTIONS[:1], "squad": ENTER_ACTIONS}
 
     def feed(self, page: NavPage, t: float) -> NavResult | None:
-        stopped = self._watch_mouse(t)
-        if stopped is not None:
-            return stopped
         if self._watch_hud(page):
             return self._fail("unexpected_battle", "正在战斗中，已停止")
         got = self._confirm(page, decide(page, self.target), t)
@@ -343,7 +300,7 @@ class StartBattle(_ClickFlow):
     """
 
     allowed = START_ACTIONS
-    dwell_s = 0.5  # 编队没有动画
+    dwell_s = 0.0  # 编队：连续两次认出一致就点（用户 2026-12-05 定）
     next_page_s = 15.0  # 点完到看清战斗
 
     def __init__(
@@ -365,9 +322,6 @@ class StartBattle(_ClickFlow):
             problem = self._hands.problem()
             if problem is not None:
                 return self._fail("not_ready", f"已经点了开始行动，之后停止：{problem}")
-        stopped = self._watch_mouse(t)
-        if stopped is not None:
-            return stopped
         if self._watch_hud(page):
             if self.clicked:
                 return NavResult(True, "in_battle", "已进战斗")
