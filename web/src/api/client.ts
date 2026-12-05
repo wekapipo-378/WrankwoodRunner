@@ -81,11 +81,29 @@ export interface NavConfig {
   max_failures: number
 }
 
+export interface FrameOverlayConfig {
+  enabled: boolean
+  font_px: number
+  alpha: number
+  show_frame: boolean
+  show_phase: boolean
+  show_speed: boolean
+  show_log: boolean
+  x: number
+  y: number
+}
+
 export const api = {
   getNavConfig(): Promise<NavConfig> {
     return requestJson<NavConfig>('/api/nav/config')
   },
 
+  getFrameOverlay: () => requestJson<FrameOverlayConfig>('/api/frame-overlay'),
+  putFrameOverlay: (cfg: FrameOverlayConfig) =>
+    requestJson<FrameOverlayConfig>('/api/frame-overlay', {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
   putNavConfig(cfg: NavConfig): Promise<NavConfig> {
     return requestJson<NavConfig>('/api/nav/config', {
       method: 'PUT',

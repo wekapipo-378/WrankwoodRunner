@@ -113,3 +113,29 @@ def test_backend_env_switches_engine(monkeypatch: pytest.MonkeyPatch) -> None:
 
     svc4 = OcrService(backend="winrt")
     assert svc4._backend == "winrt"  # 显式传参优先于环境变量
+
+
+def test_frame_overlay_config_roundtrip(tmp_path) -> None:
+    """浮窗设置：坏值收进范围、写回能读出来。"""
+    from waa.ui.frame_overlay import FrameOverlayConfig, read_config, write_config
+
+    p = tmp_path / "frame_overlay.json"
+    cfg = write_config(
+        p,
+        FrameOverlayConfig(enabled=True, font_px=999, alpha=0.0, show_log=False, x=-30, y=500),
+    )
+    assert cfg.font_px == 64 and abs(cfg.alpha - 0.15) < 1e-9
+    back = read_config(p)
+    assert back.enabled is True and back.show_log is False and back.y == 500
+
+
+def test_frame_overlay_lines_respect_switches() -> None:
+    from waa.ui.frame_overlay import FrameOverlayConfig, format_lines
+
+    state = {"frame": 120, "phase": "步进中", "speed_m": 2.0, "bullet": True, "log": "点演习"}
+    on = format_lines(FrameOverlayConfig(), state)
+    assert on[0].startswith("120") and "步进中" in on[1] and "2x" in on[2] and on[3] == "点演习"
+    off = format_lines(
+        FrameOverlayConfig(show_phase=False, show_speed=False, show_log=False), state
+    )
+    assert len(off) == 1

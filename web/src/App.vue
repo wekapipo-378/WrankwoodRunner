@@ -9,6 +9,7 @@ import AxisFilesCard from './components/AxisFilesCard.vue'
 import AiImportCard from './components/AiImportCard.vue'
 import AxisSettingsCard from './components/AxisSettingsCard.vue'
 import AutoRestartCard from './components/AutoRestartCard.vue'
+import FrameOverlayCard from './components/FrameOverlayCard.vue'
 import CalibrateAndBindCard from './components/CalibrateAndBindCard.vue'
 import SystemTabPanel from './components/SystemTabPanel.vue'
 import {
@@ -195,6 +196,7 @@ onBeforeUnmount(() => {
       <div v-else class="space-y-3.5">
         <AxisSettingsCard />
         <AutoRestartCard />
+        <FrameOverlayCard />
         <CalibrateAndBindCard @started="activeTab = 'execute'" />
         <SystemTabPanel />
       </div>

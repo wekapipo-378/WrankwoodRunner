@@ -472,6 +472,20 @@ def create_app(
         except NavConfigError as exc:
             raise _bad_request(str(exc)) from exc
 
+    @app.get("/api/frame-overlay")
+    def get_frame_overlay() -> dict[str, Any]:
+        return runtime.get_frame_overlay_config()
+
+    @app.put("/api/frame-overlay")
+    def put_frame_overlay(payload: dict[str, Any]) -> dict[str, Any]:
+        from waa.ui.frame_overlay import FrameOverlayConfig
+
+        try:
+            cfg = FrameOverlayConfig(**payload)
+        except TypeError as exc:
+            raise _bad_request(f"浮窗设置有这个字段不认识：{exc}") from exc
+        return runtime.set_frame_overlay_config(cfg)
+
     @app.post("/api/run/start")
     def run_start(req: StartRunRequest | None = None) -> dict[str, Any]:
         req = req or StartRunRequest()

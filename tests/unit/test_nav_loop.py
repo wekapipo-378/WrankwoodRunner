@@ -565,7 +565,7 @@ def test_f8_registered_with_f5_f6(tmp_path: Path) -> None:
     rt = _bare_runtime(tmp_path)
     hk = _FakeHotkeys()
     _with_hotkeys(rt, hk)
-    assert set(hk.callbacks) == {"F5", "F6", "F8"}
+    assert set(hk.callbacks) == {"F5", "F6", "F7", "F8"}  # F7 = 帧数浮窗开关
     assert rt._f8_ok is True
 
 

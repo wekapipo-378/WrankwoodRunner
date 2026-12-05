@@ -12,6 +12,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
@@ -54,6 +55,16 @@ from waa.platform import (
 from waa.platform.input_gate import InputGate, set_input_hook, set_state_hook
 from waa.platform.timing import HighResTimer, hybrid_sleep
 from waa.resources.manager import LEVELS_PATH, ResourceManager
+from waa.ui.frame_overlay import (
+    FrameOverlay,
+    FrameOverlayConfig,
+)
+from waa.ui.frame_overlay import (
+    read_config as read_overlay_config,
+)
+from waa.ui.frame_overlay import (
+    write_config as write_overlay_config,
+)
 
 from .clock_pump import VALID_CLOCK_MODES, ClockPump
 from .event_bus import EventBus
@@ -131,6 +142,10 @@ class WaaRuntime:
         auto_discover_window: bool = True,
         auto_update_resources: bool = False,
     ) -> None:
+        self._overlay_path = os.path.join(app_root(), "out", "frame_overlay.json")
+        self._overlay: FrameOverlay | None = None
+        self._overlay_cfg = read_overlay_config(self._overlay_path)
+        self._last_log_line: str = ""
         self._pause_method = pause_method
         self._step_method = step_method
         self._axes_dir = os.path.abspath(axes_dir) if axes_dir is not None else os.path.join(app_root(), "axes")
@@ -251,6 +266,7 @@ class WaaRuntime:
             if self._bg_started:
                 return
             self._bg_started = True
+        self._start_overlay()
         if self._enable_hotkeys:
             self._start_hotkeys()
         if self._auto_update_resources:
@@ -260,6 +276,16 @@ class WaaRuntime:
         self._clock_pump.start()
 
     def shutdown(self) -> None:
+        try:
+            if getattr(self, "_overlay", None) is not None:
+                self._overlay.close()
+                self._overlay = None
+            tail = getattr(self, "_log_tail", None)
+            if tail is not None:
+                logging.getLogger().removeHandler(tail)
+                self._log_tail = None
+        except Exception:
+            logger.debug("关闭浮窗失败", exc_info=True)
         """Cleanly stop recorder, scheduler, clock pump, capture bus, hotkeys, OCR, and touch."""
         steps: list[tuple[str, Any]] = [
             ("stop_recording", self.stop_recording),
@@ -281,12 +307,23 @@ class WaaRuntime:
         with self._lock:
             self._bg_started = False
 
+    def _start_overlay(self) -> None:
+        try:
+            self._install_log_tail()
+            self._ensure_overlay()
+        except Exception:
+            logger.exception("帧数浮窗初始化失败，不影响主流程")
+
     def _start_hotkeys(self) -> None:
         try:
             mgr = self._hotkey_manager or GlobalHotkeyManager()
             self._hotkey_manager = mgr
             mgr.register("F5", self._on_hotkey_f5)
             mgr.register("F6", self._on_hotkey_f6)
+            try:
+                mgr.register("F7", self._on_hotkey_f7)
+            except Exception:
+                logger.debug("F7 登记失败（帧数浮窗开关）", exc_info=True)
             f8 = mgr.register("F8", self._on_hotkey_f8)
             started = mgr.start()
             self._f8_ok = f8 is not None and bool(started.get(f8))
@@ -294,6 +331,74 @@ class WaaRuntime:
                 logger.warning("F8 没登记上（可能被别的程序占用）：F8 急停不可用，自动重开不能启动")
         except Exception as exc:
             logger.info("Global hotkeys disabled (%r)", exc)
+
+    # ---- 帧数浮窗 ----
+    def get_frame_overlay_config(self) -> dict[str, Any]:
+        return asdict(self._overlay_cfg)
+
+    def set_frame_overlay_config(self, cfg: FrameOverlayConfig) -> dict[str, Any]:
+        """网页保存浮窗设置：写文件，开/关窗口立即生效（不用重启）。"""
+        self._overlay_cfg = write_overlay_config(self._overlay_path, cfg)
+        if self._overlay_cfg.enabled:
+            self._ensure_overlay()
+            if self._overlay is not None:
+                self._overlay.apply_config(self._overlay_cfg)
+        elif self._overlay is not None:
+            self._overlay.close()
+            self._overlay = None
+        return self.get_frame_overlay_config()
+
+    def _ensure_overlay(self) -> None:
+        if not self._overlay_cfg.enabled:
+            return
+        if self._overlay is not None:
+            return
+        try:
+            self._overlay = FrameOverlay(self._overlay_cfg)
+            self._overlay.start()
+        except Exception:
+            logger.exception("帧数浮窗启动失败，不影响主流程")
+            self._overlay = None
+            return
+        threading.Thread(target=self._overlay_loop, name="waa-overlay-feed", daemon=True).start()
+
+    def _overlay_loop(self) -> None:
+        """把状态喂给浮窗：50 毫秒一次，只读快照，不碰调度。"""
+        while self._overlay is not None:
+            snap = self._state_store.snapshot()
+            clock = getattr(snap, "clock", None)
+            hud = getattr(snap, "hud", None)
+            self._overlay.update(
+                {
+                    "frame": getattr(clock, "frame", None),
+                    "phase": getattr(snap, "phase", None),
+                    "speed_m": getattr(hud, "speed_m", None) or getattr(clock, "speed_m", None),
+                    "bullet": bool(getattr(hud, "bullet", False)),
+                    "log": self._last_log_line,
+                }
+            )
+            time.sleep(0.05)
+
+    def _on_hotkey_f7(self) -> None:
+        cfg = self._overlay_cfg
+        cfg.enabled = not cfg.enabled
+        self.set_frame_overlay_config(cfg)
+        logger.info("帧数浮窗：%s（F7）", "开" if cfg.enabled else "关")
+
+    def _install_log_tail(self) -> None:
+        """把最后一条 INFO 以上日志记下来给浮窗显示。"""
+        outer = self
+
+        class _Tail(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                try:
+                    outer._last_log_line = record.getMessage()
+                except Exception:
+                    pass
+
+        self._log_tail = _Tail(level=logging.INFO)
+        self._log_tail.setFormatter(logging.Formatter("%(message)s"))
+        logging.getLogger().addHandler(self._log_tail)
 
     def _nav_blocks_hotkey(self, key: str, what: str) -> bool:
         """只有「程序正在按节点表点画面」时拦 F5 / F6（用户 2026-12-05 定）。
