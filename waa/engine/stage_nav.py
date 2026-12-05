@@ -21,7 +21,8 @@ from .nav_policy import Confirmer, Decision, Point, RoundTracker, Target, decide
 LEAVE_ACTIONS = ("失败页点空白", "结算页点空白")
 ENTER_ACTIONS = ("点目标关", "点演习")
 START_ACTIONS = ("编队点开始行动",)
-DWELL_S = 2.0  # 同一画面稳定这么久才点（结算页有动画）
+DWELL_S = 1.0  # 同一画面稳定这么久才点（失败页）
+SETTLE_DWELL_S = 2.0  # 结算页动画长：1 秒就点会没反应（实机 run_20261205_114046）
 MOUSE_STILL_S = 1.0  # 点之前鼠标要静止这么久
 NO_REACTION_S = 8.0  # 点完还是同一画面
 NEXT_PAGE_S = 20.0  # 点完离开了，但没等到下一个画面
@@ -63,6 +64,7 @@ class _ClickFlow:
 
     allowed: tuple[str, ...] = ()
     dwell_s = DWELL_S
+    page_dwell_s: dict[str, float] = {}  # 个别画面要等得更久
     no_reaction_s = NO_REACTION_S
     next_page_s = NEXT_PAGE_S
 
@@ -162,7 +164,7 @@ class _ClickFlow:
         key = (page.kind, done.action)
         if self._steady != key:
             self._steady, self._steady_since, self._held_since = key, t, None
-        if t - self._steady_since < self.dwell_s:
+        if t - self._steady_since < self.page_dwell_s.get(page.kind, self.dwell_s):
             return None
         if t - self._mouse_since < MOUSE_STILL_S:
             if self._held_since is None:
@@ -215,6 +217,7 @@ class LeaveBattle(_ClickFlow):
     """
 
     allowed = LEAVE_ACTIONS
+    page_dwell_s = {"settle": SETTLE_DWELL_S}
 
     def __init__(
         self,
@@ -267,7 +270,7 @@ class EnterStage(_ClickFlow):
     """从地图走到编队页：点目标关 → 核对详情 → 点演习 → 认到蓝色编队就停。"""
 
     allowed = ENTER_ACTIONS
-    dwell_s = 1.0
+    dwell_s = 0.5  # 地图、详情没有动画
     no_reaction_s = 5.0
     next_page_s = 12.0  # 等下一个画面，加上核对不过的 REFUSE_S
 
@@ -306,7 +309,7 @@ class StartBattle(_ClickFlow):
     """
 
     allowed = START_ACTIONS
-    dwell_s = 1.0
+    dwell_s = 0.5  # 编队没有动画
     next_page_s = 15.0  # 点完到看清战斗
 
     def __init__(

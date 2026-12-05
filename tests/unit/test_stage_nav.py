@@ -98,6 +98,15 @@ def test_failed_clicks_failed_then_settle():
     assert r.code() == "on_map"
 
 
+def test_failed_waits_one_second_settle_waits_two():
+    r = _Run().play(CLEAN, 3).play(FAILED, 1.8)
+    assert r.nav.clicked == ["失败页点空白"]  # 失败页 1 秒
+    r.play(BLIND, 1.5).play(SETTLE, 1.8)
+    assert r.nav.clicked == ["失败页点空白"]  # 结算页 1.8 秒还不点（动画没完会没反应）
+    r.play(SETTLE, 1.2)
+    assert r.nav.clicked == ["失败页点空白", "结算页点空白"]
+
+
 def test_success_never_clicks():
     r = _Run().play(CLEAN, 3).play(BLIND, 1).play(SETTLE, 10)
     assert r.hands.clicks == [] and r.code() == "success" and r.result.ok
