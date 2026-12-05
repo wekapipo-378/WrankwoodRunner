@@ -190,6 +190,7 @@ class ActionPrimitives:
         refresh_origin_fn: Callable[[ViewportGeometry], ViewportGeometry] | None = None,
         origin_refresh_min_gap_s: float = 0.3,
         pause_method: str = "esc",
+        step_method: str = "touch",
         speed_method: str = "key",
         select_pause_mode: str = "hold",
         event_bus: EventBus | None = None,
@@ -218,6 +219,8 @@ class ActionPrimitives:
         self._last_origin_refresh_mono: float = 0.0
 
         self.pause_method: str = pause_method
+        # 步进用哪条路：touch = 点左/右两个位置（实测 37/37 走 1 帧）；esc = 同一个键按两次（未实测）
+        self.step_method: str = step_method
         self.speed_method: str = speed_method
         self.select_pause_mode: str = select_pause_mode
         self.speed_override: int | None = None
@@ -442,6 +445,14 @@ class ActionPrimitives:
 
     def tap_esc(self) -> None:
         self._press_vk(VK_ESCAPE, hold_s=0.05)
+
+    def _step_tap(self, side: str) -> None:
+        """步进的那一下：继续 = 左/同一个键，暂停 = 右/同一个键。"""
+        if self.step_method == "esc":
+            self._press_vk(VK_ESCAPE, hold_s=0.03)
+            return
+        ratio = PAUSE_LEFT_RATIO if side == "continue" else PAUSE_RIGHT_RATIO
+        self.touch.tap(*self.ui_top_to_screen(*ratio))
 
     def tap_speed(self) -> None:
         """按 D 切倍速：和 Esc 暂停一样的手法（按下、按住 50 毫秒、松开）。"""
@@ -827,7 +838,7 @@ class ActionPrimitives:
 
             note_next_input("步进：继续")
             self._note_state("running")
-            self.touch.tap(*self.ui_top_to_screen(*PAUSE_LEFT_RATIO))
+            self._step_tap("continue")
             wait_deadline = time.perf_counter() + fallback
             while time.perf_counter() < wait_deadline:
                 if self.current_frame() != before:
@@ -837,7 +848,7 @@ class ActionPrimitives:
 
             seq_before_settle = self.state_store.clock().pkt_seq
             note_next_input("步进：暂停")
-            self.touch.tap(*self.ui_top_to_screen(*PAUSE_RIGHT_RATIO))
+            self._step_tap("pause")
             self._note_state("paused")
             hybrid_sleep(BULLET_PAUSE_SETTLE)
             self.state_store.wait_clock_seq(seq_before_settle + 1, timeout_s=0.12)

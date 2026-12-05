@@ -981,3 +981,41 @@ def test_pause_default_is_esc() -> None:
     prim._click_pause()
     assert keyboard.keys == [("down", VK_ESCAPE), ("up", VK_ESCAPE)]
     assert touch.events == []
+
+
+def test_step_default_uses_touch_taps() -> None:
+    """步进默认触屏：点左（继续）+ 点右（暂停），一次键盘都不按。"""
+    geom = ViewportGeometry.from_16_9(1920, 1080)
+    store = BattleStateStore()
+    store.update_tick(*_make_tick(1, running=False))
+    touch = MockTouch()
+    keyboard = MockInputWin32()
+    prim = ActionPrimitives(
+        touch=touch, input_win32=keyboard, state_store=store, geometry=geom
+    )
+    assert prim.step_method == "touch"
+    prim._step_tap("continue")
+    prim._step_tap("pause")
+    assert [e[0] for e in touch.events] == ["tap", "tap"]
+    assert keyboard.keys == []
+
+
+def test_step_can_use_esc() -> None:
+    """step_method="esc" 时两下都按 Esc（待实测：同键两次会不会被游戏合并）。"""
+    geom = ViewportGeometry.from_16_9(1920, 1080)
+    store = BattleStateStore()
+    store.update_tick(*_make_tick(1, running=False))
+    touch = MockTouch()
+    keyboard = MockInputWin32()
+    prim = ActionPrimitives(
+        touch=touch,
+        input_win32=keyboard,
+        state_store=store,
+        geometry=geom,
+        step_method="esc",
+    )
+    prim._step_tap("continue")
+    prim._step_tap("pause")
+    assert [k for k, _vk in keyboard.keys] == ["down", "up", "down", "up"]
+    assert {vk for _k, vk in keyboard.keys} == {VK_ESCAPE}
+    assert touch.events == []
