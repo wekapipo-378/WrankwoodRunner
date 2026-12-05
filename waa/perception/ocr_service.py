@@ -18,6 +18,7 @@ import asyncio
 import concurrent.futures
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -351,7 +352,7 @@ class OcrService:
     def __init__(
         self,
         *,
-        backend: str = "rapid",
+        backend: str | None = None,
         model_dir: str | None = None,
         language_tag: str = "zh-Hans-CN",
         bg_corr_threshold: float = BG_CORR_THRESHOLD,
@@ -360,7 +361,9 @@ class OcrService:
         self._language_tag = language_tag
         # rapid = PP-OCR（默认）：按固定行位只跑识别，左面板 66 毫秒、字段全；
         # winrt = Windows 自带（25 毫秒，但血量/攻防常读不出来），留着兜底
-        self._backend = (backend or "rapid").strip().lower()
+        # 选择权：显式传参 > 环境变量 WAA_OCR_BACKEND > 默认 rapid
+        chosen = backend or os.environ.get("WAA_OCR_BACKEND") or "rapid"
+        self._backend = str(chosen).strip().lower()
         self._rapid: RapidOcrEngine | None = None
         self._rapid_warmed = False
         if self._backend == "rapid":

@@ -7,6 +7,7 @@ import types
 from typing import Any
 
 import numpy as np
+import pytest
 
 from waa.perception.ocr_service import OcrService
 
@@ -94,3 +95,21 @@ def test_rows_snapshot_falls_back_when_empty() -> None:
 
     svc._rapid = _Empty()  # type: ignore[assignment]
     assert asyncio.run(svc._rows_snapshot(np.zeros((540, 1440, 3), np.uint8))) is None
+
+
+def test_backend_env_switches_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WAA_OCR_BACKEND 能选引擎：winrt 不建 RapidOCR，rapid 会建（但不加载模型）。"""
+    monkeypatch.setenv("WAA_OCR_BACKEND", "winrt")
+    svc = OcrService()
+    assert svc._backend == "winrt" and svc._rapid is None
+
+    monkeypatch.setenv("WAA_OCR_BACKEND", "rapid")
+    svc2 = OcrService()
+    assert svc2._backend == "rapid" and svc2._rapid is not None
+
+    monkeypatch.delenv("WAA_OCR_BACKEND")
+    svc3 = OcrService()
+    assert svc3._backend == "rapid"  # 没设环境变量时默认 rapid
+
+    svc4 = OcrService(backend="winrt")
+    assert svc4._backend == "winrt"  # 显式传参优先于环境变量
