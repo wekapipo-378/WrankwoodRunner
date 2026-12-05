@@ -282,7 +282,7 @@ class WaaRuntime:
                 self._overlay = None
             tail = getattr(self, "_log_tail", None)
             if tail is not None:
-                logging.getLogger().removeHandler(tail)
+                logging.getLogger("waa").removeHandler(tail)
                 self._log_tail = None
         except Exception:
             logger.debug("关闭浮窗失败", exc_info=True)
@@ -398,7 +398,8 @@ class WaaRuntime:
 
         self._log_tail = _Tail(level=logging.INFO)
         self._log_tail.setFormatter(logging.Formatter("%(message)s"))
-        logging.getLogger().addHandler(self._log_tail)
+        # 「waa」这个 logger 是 propagate=False 的，挂 root 收不到任何东西
+        logging.getLogger("waa").addHandler(self._log_tail)
 
     def _nav_blocks_hotkey(self, key: str, what: str) -> bool:
         """只有「程序正在按节点表点画面」时拦 F5 / F6（用户 2026-12-05 定）。

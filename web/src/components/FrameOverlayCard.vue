@@ -58,7 +58,7 @@ const items: Array<{ key: 'show_frame' | 'show_phase' | 'show_speed' | 'show_log
 </script>
 
 <template>
-  <section class="paper-card space-y-3">
+  <section class="paper-card px-5 py-4 space-y-3">
     <div class="flex items-center justify-between">
       <h3 class="text-[15px] font-semibold text-[#33424a]">帧数浮窗</h3>
       <label class="switch">
@@ -88,35 +88,42 @@ const items: Array<{ key: 'show_frame' | 'show_phase' | 'show_speed' | 'show_log
 
     <label class="flex items-center justify-between gap-3">
       <span class="text-[13.5px] font-medium text-[#33424a]">透明度</span>
-      <input
-        v-model.number="cfg.alpha"
-        type="range"
-        min="0.15"
-        max="1"
-        step="0.05"
-        class="w-40"
-        :disabled="loading || saving"
-        @change="save()"
-      />
+      <div class="flex items-center gap-2">
+        <input
+          v-model.number="cfg.alpha"
+          type="range"
+          min="0.15"
+          max="1"
+          step="0.05"
+          class="w-32"
+          :disabled="loading || saving"
+          @change="save()"
+        />
+        <span class="text-[12.5px] font-mono text-[#33424a] w-10 text-right">
+          {{ Math.round(cfg.alpha * 100) }}%
+        </span>
+      </div>
     </label>
 
-    <div class="space-y-1.5">
-      <div class="text-[13.5px] font-medium text-[#33424a]">显示内容</div>
-      <label
-        v-for="it in items"
-        :key="it.key"
-        class="flex items-center gap-2 text-[13px] text-[#4a5c58]"
-      >
+    <label
+      v-for="it in items"
+      :key="it.key"
+      class="flex items-center justify-between gap-3"
+    >
+      <span class="text-[13.5px] font-medium text-[#33424a]">{{ it.label }}</span>
+      <label class="switch">
         <input
           v-model="cfg[it.key]"
           type="checkbox"
           :disabled="loading || saving"
           @change="save()"
         />
-        {{ it.label }}
+        <span class="slider" />
       </label>
-    </div>
+    </label>
 
-    <p class="text-[12px] text-[#8ba09b]">F7 可以随时开关浮窗；窗口是鼠标穿透的，点它等于点游戏。</p>
+    <p class="text-[12px] text-[#8ba09b] leading-relaxed">
+      F7 随时开关；窗口是鼠标穿透的，点它等于点游戏。
+    </p>
   </section>
 </template>

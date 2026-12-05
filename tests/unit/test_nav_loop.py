@@ -1829,3 +1829,20 @@ def test_state_hook_records_state_rows(tmp_path: Path) -> None:
     rows = list(_csv.DictReader(open(rec.input_path, encoding="utf-8-sig")))
     assert [r["intent"] for r in rows] == ["running", "paused"]
     assert all(r["call"] == "state" for r in rows)
+
+
+def test_log_tail_captures_waa_logger(tmp_path: Path) -> None:
+    """浮窗要显示「最近一条日志」：必须挂在 waa 这个 logger 上（它 propagate=False）。"""
+    import logging as _logging
+
+    rt = _bare_runtime(tmp_path)
+    lg = _logging.getLogger("waa")
+    old_level = lg.level
+    lg.setLevel(_logging.INFO)  # 生产里 setup_logging 会设成 INFO；这里手动设
+    rt._install_log_tail()
+    try:
+        lg.info("点演习")
+        assert rt._last_log_line == "点演习"
+    finally:
+        lg.removeHandler(rt._log_tail)
+        lg.setLevel(old_level)
