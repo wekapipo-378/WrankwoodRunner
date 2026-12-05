@@ -15,7 +15,7 @@ import threading
 from collections.abc import Callable
 from ctypes import wintypes
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +206,9 @@ class GlobalHotkeyManager:
         self._win32_tid: int | None = None
         self._ready = threading.Event()
         self._running = False
+        # 回调不跑在消息循环里：按键只入队，避免「按一次卡一下」
+        self._pending_callbacks: queue.Queue[Any] | None = None
+        self._worker: threading.Thread | None = None
 
     def _get_backend(self) -> HotkeyBackend:
         if self._backend is None:
@@ -345,7 +348,15 @@ class GlobalHotkeyManager:
                 daemon=True,
             )
             self._thread = t
+            self._pending_callbacks = queue.Queue()
+            worker = threading.Thread(
+                target=self._worker_loop,
+                name="waa-hotkey-callback",
+                daemon=True,
+            )
+            self._worker = worker
 
+        worker.start()
         t.start()
         if not self._ready.wait(timeout=timeout):
             logger.warning("GlobalHotkeyManager thread did not become ready within %.2fs", timeout)
@@ -372,6 +383,16 @@ class GlobalHotkeyManager:
             t.join(timeout=timeout)
             if t.is_alive():
                 logger.warning("GlobalHotkeyManager thread did not exit within %.2fs", timeout)
+
+        with self._lock:
+            pending = self._pending_callbacks
+            worker = self._worker
+            self._pending_callbacks = None
+            self._worker = None
+        if pending is not None:
+            pending.put(None)  # 让工作线程退出
+        if worker is not None and threading.get_ident() != getattr(worker, "ident", None):
+            worker.join(timeout=timeout)
 
         with self._lock:
             if self._thread is t:
@@ -456,15 +477,38 @@ class GlobalHotkeyManager:
             cmd.done.set()
 
     def _dispatch_hotkey(self, hotkey_id: int) -> None:
+        """消息循环里只入队，回调放到工作线程跑。
+
+        回调里有「切前台 + 按暂停 + 等确认」这类几十上百毫秒的活；直接在这里跑，
+        下一次按键要等它做完才被处理，手感就是「F5/F6 有延迟」。
+        """
         with self._lock:
             entry = self._entries.get(hotkey_id)
-        if entry is None:
+            if entry is None:
+                return
+            worker = self._worker
+            pending = self._pending_callbacks
+        if worker is None or pending is None:
+            self._run_callback(entry)
             return
+        pending.put(entry)
+
+    def _run_callback(self, entry: Any) -> None:
         try:
             entry.callback()
         except Exception:
             logger.exception(
                 "Exception in global hotkey callback for %s (id=%d)",
                 entry.spec,
-                hotkey_id,
+                entry.hotkey_id,
             )
+
+    def _worker_loop(self) -> None:
+        pending = self._pending_callbacks
+        if pending is None:
+            return
+        while True:
+            entry = pending.get()
+            if entry is None:  # 退出信号
+                return
+            self._run_callback(entry)

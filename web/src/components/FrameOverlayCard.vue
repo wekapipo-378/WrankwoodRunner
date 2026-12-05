@@ -122,8 +122,5 @@ const items: Array<{ key: 'show_frame' | 'show_phase' | 'show_speed' | 'show_log
       </label>
     </label>
 
-    <p class="text-[12px] text-[#8ba09b] leading-relaxed">
-      F7 随时开关；窗口是鼠标穿透的，点它等于点游戏。
-    </p>
   </section>
 </template>
