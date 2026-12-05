@@ -31,7 +31,7 @@ class _OneAtATimeEngine:
 
 
 def test_concurrent_recognitions_take_turns() -> None:
-    svc = OcrService()
+    svc = OcrService(backend="winrt")  # 这条测的是 WinRT 引擎的排队
     engine = _OneAtATimeEngine()
     svc._get_engine = lambda: engine  # type: ignore[method-assign]
 

@@ -29,6 +29,7 @@ import numpy as np
 
 from ..domain.geometry import ViewportGeometry
 from ..domain.state import OcrSnapshot
+from .ocr_rapid import RapidOcrEngine
 
 logger = logging.getLogger("waa.perception.ocr")
 
@@ -339,11 +340,21 @@ class OcrService:
     def __init__(
         self,
         *,
+        backend: str = "winrt",
+        model_dir: str | None = None,
         language_tag: str = "zh-Hans-CN",
         bg_corr_threshold: float = BG_CORR_THRESHOLD,
         bg_corr_thumb_width: int = BG_CORR_THUMB_WIDTH,
     ) -> None:
         self._language_tag = language_tag
+        # winrt = Windows 自带（默认，25ms）；rapid = PP-OCR（更准，但整块左面板要 1.4 秒，见 ocr_rapid.py）
+        self._backend = (backend or "rapid").strip().lower()
+        self._rapid: RapidOcrEngine | None = None
+        self._rapid_warmed = False
+        if self._backend == "rapid":
+            self._rapid = RapidOcrEngine(model_dir=model_dir)
+            # 后台先把模型加载好：第一次识别不该被「加载模型」的 1 秒算进超时
+            threading.Thread(target=self._warm_rapid, name="waa-ocr-warm", daemon=True).start()
         self._bg_corr_threshold = float(bg_corr_threshold)
         self._bg_corr_thumb_width = max(16, int(bg_corr_thumb_width))
         self._start_lock = threading.Lock()
@@ -372,6 +383,16 @@ class OcrService:
         self._bg_prev_right_lines: list[str] = []
 
     # ---- Worker Thread & Event Loop Lifecycle ----
+    def _warm_rapid(self) -> None:
+        rapid = self._rapid
+        if rapid is None:
+            return
+        t0 = time.perf_counter()
+        ok = rapid.available
+        self._rapid_warmed = True
+        if ok:
+            logger.info("RapidOCR 预热完成，用时 %.0f ms", (time.perf_counter() - t0) * 1000)
+
     def _ensure_worker(self) -> asyncio.AbstractEventLoop:
         if self._closed:
             raise RuntimeError("OcrService is closed")
@@ -512,6 +533,12 @@ class OcrService:
     async def _recognize_lines_async(self, bgr: np.ndarray | None) -> list[str]:
         if bgr is None or getattr(bgr, "size", 0) == 0:
             return []
+        if self._rapid is not None:
+            loop = asyncio.get_running_loop()
+            lines = await loop.run_in_executor(None, self._rapid.lines, bgr)
+            if self._rapid.available:
+                return lines
+            logger.warning("RapidOCR 不可用，这次改用 Windows OCR")
         engine = self._get_engine()
         if engine is None:
             return []
@@ -533,6 +560,31 @@ class OcrService:
     ) -> list[dict[str, Any]]:
         if bgr is None or getattr(bgr, "size", 0) == 0:
             return []
+        if self._rapid is not None:
+            loop = asyncio.get_running_loop()
+            rows = await loop.run_in_executor(None, self._rapid.recognize, bgr)
+            if self._rapid.available:
+                return [
+                    {
+                        "text": r["text"],
+                        "x": int(r["x"]) + offset_x,
+                        "y": int(r["y"]) + offset_y,
+                        "w": int(r["w"]),
+                        "h": int(r["h"]),
+                        "score": float(r["score"]),
+                        "words": [
+                            {
+                                "text": r["text"],
+                                "x": int(r["x"]) + offset_x,
+                                "y": int(r["y"]) + offset_y,
+                                "w": int(r["w"]),
+                                "h": int(r["h"]),
+                            }
+                        ],
+                    }
+                    for r in rows
+                ]
+            logger.warning("RapidOCR 不可用，这次改用 Windows OCR")
         engine = self._get_engine()
         if engine is None:
             return []
@@ -679,6 +731,8 @@ class OcrService:
         """
         if self._closed or frame_bgr is None or getattr(frame_bgr, "size", 0) == 0:
             return OcrSnapshot(ts=time.monotonic())
+        if self._rapid is not None and not self._rapid_warmed:
+            self._warm_rapid()  # 第一次：加载模型可能要 1 秒，别算进识别的超时里
         reg = (region or "both").strip().lower()
         if reg not in ("left", "right", "both"):
             raise ValueError(f"Invalid OCR region: {region!r} (expected 'left', 'right', or 'both')")
