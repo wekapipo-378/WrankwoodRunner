@@ -78,6 +78,7 @@ export interface NavConfig {
   auto_restart: boolean
   practice: boolean
   leak_limit: number
+  max_failures: number
 }
 
 export const api = {

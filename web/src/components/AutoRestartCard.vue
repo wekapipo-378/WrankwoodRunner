@@ -4,7 +4,7 @@ import { api, type NavConfig } from '../api/client'
 import { pushToast } from '../stores/waaStore'
 
 // 自动重开设置：存在 out/nav_dev.json，下次按「开始运行」才生效
-const cfg = ref<NavConfig>({ auto_restart: false, practice: true, leak_limit: 1 })
+const cfg = ref<NavConfig>({ auto_restart: false, practice: true, leak_limit: 1, max_failures: 0 })
 const loading = ref(false)
 const saving = ref(false)
 
@@ -22,7 +22,11 @@ async function load(): Promise<void> {
 async function save(): Promise<void> {
   saving.value = true
   try {
-    cfg.value = await api.putNavConfig({ ...cfg.value, leak_limit: Number(cfg.value.leak_limit) })
+    cfg.value = await api.putNavConfig({
+      ...cfg.value,
+      leak_limit: Number(cfg.value.leak_limit),
+      max_failures: Number(cfg.value.max_failures ?? 0),
+    })
     pushToast('success', '自动重开设置已保存，下次开始运行时生效')
   } catch (err) {
     pushToast('error', `保存失败：${err instanceof Error ? err.message : String(err)}`)
@@ -58,6 +62,20 @@ onMounted(load)
         min="1"
         step="1"
         class="paper-input font-mono w-24 text-right"
+        :disabled="loading || saving"
+        @change="save"
+      />
+    </label>
+
+    <label class="flex items-center justify-between gap-3">
+      <span class="text-[13.5px] font-medium text-[#33424a]">连续失败多少把就停</span>
+      <input
+        v-model.number="cfg.max_failures"
+        type="number"
+        min="0"
+        step="1"
+        class="paper-input font-mono w-24 text-right"
+        title="填 0 表示一直重开"
         :disabled="loading || saving"
         @change="save"
       />

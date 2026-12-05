@@ -177,9 +177,12 @@ class NavLoop:
         poll_s: float = 0.1,
         timeout_s: float = SETTLE_TIMEOUT_S,
         leak_limit: int = 1,
+        max_failures: int = 0,
     ) -> None:
         self.stop_event = threading.Event()
         self.leak_limit = leak_limit  # 扣多少点血就放弃重开，每把新的看血线程都用它
+        self.max_failures = max(0, int(max_failures))  # 连续失败多少把就停（0 = 一直重开）
+        self.fail_count = 0  # 已经连续失败了几把
         self.stop_reason: str | None = None  # 第一次停的原因；网页停止 = 「用户停止」
         self.stage_code = stage_code.strip()  # 启动时的关卡，中途换了就停
         self.target = target  # 配置检查认出的目标关，编队页点开始行动时用
@@ -190,6 +193,11 @@ class NavLoop:
         self._clock = clock
         self._poll_s = poll_s
         self._timeout_s = timeout_s
+
+    @property
+    def over_fail_limit(self) -> bool:
+        """连续失败已经到上限（``max_failures`` 为 0 表示不设上限）。"""
+        return self.max_failures > 0 and self.fail_count >= self.max_failures
 
     @property
     def stopped(self) -> bool:
@@ -262,7 +270,9 @@ class NavLoop:
             got = self.watcher.ready(now)
             if got is not None:
                 self.outcome = got
-                logger.info("自动重开：这一把%s", OUTCOME_TEXT[got])
+                if got == "failed":
+                    self.fail_count += 1
+                logger.info("自动重开：这一把%s（连续失败 %d 把）", OUTCOME_TEXT[got], self.fail_count)
                 return True
             if now >= deadline:
                 self.outcome = "unreadable"

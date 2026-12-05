@@ -586,6 +586,7 @@ class WaaRuntime:
                 stage_code=doc.meta.stage_code,
                 target=target,
                 leak_limit=cfg.leak_limit,
+                max_failures=cfg.max_failures,
             )
         with self._lock:
             self._nav_loop = nav
@@ -891,7 +892,12 @@ class WaaRuntime:
                 if nav.error is not None:
                     self._state_store.set_error(nav.error)
                 elif judged and nav.outcome == "failed" and not nav.stopped:
-                    again = self._back_to_squad(nav)
+                    if nav.over_fail_limit:
+                        text = f"连续失败 {nav.fail_count} 把，已到上限"
+                        logger.info("自动重开停下：%s", text)
+                        nav.request_stop(text)
+                    else:
+                        again = self._back_to_squad(nav)
                 elif judged and not nav.stopped:
                     text = "任务成功" if nav.outcome == "success" else "任务结果读不准"
                     logger.info("自动重开停下：%s", text)

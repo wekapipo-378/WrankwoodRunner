@@ -23,6 +23,7 @@ class NavConfig:
     auto_restart: bool
     practice: bool = True
     leak_limit: int = 1  # 扣多少点血就放弃重开（决定 10）
+    max_failures: int = 0  # 连续失败多少把就停（0 = 一直重开）
 
 
 def load_levels(path: Path) -> list[dict[str, Any]]:
@@ -59,7 +60,10 @@ def parse_nav_config(data: Any, name: str = "nav_dev.json") -> NavConfig:
     limit = data.get("leak_limit", 1)
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise NavConfigError(f"{path.name} 里 leak_limit 要写 1 以上的整数，现在是 {limit!r}")
-    return NavConfig(**values, leak_limit=limit)
+    fails = data.get("max_failures", 0)
+    if isinstance(fails, bool) or not isinstance(fails, int) or fails < 0:
+        raise NavConfigError(f"{path.name} 里 max_failures 要写 0 或正整数，现在是 {fails!r}")
+    return NavConfig(**values, leak_limit=limit, max_failures=fails)
 
 
 def check_auto_restart(
@@ -93,5 +97,10 @@ def write_nav_config(path: Path | str, cfg: NavConfig) -> None:
     """网页保存：整份写回（只有这三项）。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"auto_restart": cfg.auto_restart, "practice": cfg.practice, "leak_limit": cfg.leak_limit}
+    data = {
+        "auto_restart": cfg.auto_restart,
+        "practice": cfg.practice,
+        "leak_limit": cfg.leak_limit,
+        "max_failures": cfg.max_failures,
+    }
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

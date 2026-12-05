@@ -165,3 +165,22 @@ def test_runtime_no_file_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert calls == [1]
+
+
+def test_max_failures_defaults_to_zero_and_parses() -> None:
+    """max_failures：0（默认）= 一直重开；写了正整数就按它停。"""
+    import json
+    import pathlib
+    import tempfile
+
+    from waa.engine.nav_config import parse_nav_config, write_nav_config
+
+    cfg = parse_nav_config({"auto_restart": True})
+    assert cfg.max_failures == 0
+    cfg2 = parse_nav_config({"auto_restart": True, "max_failures": 3})
+    assert cfg2.max_failures == 3
+    with tempfile.TemporaryDirectory() as d:
+        p = pathlib.Path(d) / "nav_dev.json"
+        write_nav_config(p, cfg2)
+        assert json.loads(p.read_text(encoding="utf-8"))["max_failures"] == 3
+        assert parse_nav_config(json.loads(p.read_text(encoding="utf-8"))).max_failures == 3
