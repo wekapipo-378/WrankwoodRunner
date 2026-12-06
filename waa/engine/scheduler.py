@@ -397,7 +397,19 @@ class AxisScheduler:
             time.sleep(0.05)
 
     def _watch_once(self, running: bool) -> None:
-        """镜像游戏状态到轴的暂停：连续 3 次同向才动作（图像识别滞后约 1 帧）。"""
+        """镜像游戏状态到轴的暂停：连续 3 次同向才动作（图像识别滞后约 1 帧）。
+
+        只在「战斗内且时钟已就绪」时镜像：地图页/编队页/进图淡入时 running 本来就是
+        False，若在这里也当「外部暂停」，会把轴卡在「手动暂停」进不去战斗。
+        """
+        try:
+            snap = self._clock_snap()
+        except Exception:
+            return
+        if not getattr(snap, "in_battle", False) or not getattr(snap, "armed", False):
+            self._watch_running_streak = 0
+            self._watch_paused_streak = 0
+            return
         if running:
             self._watch_running_streak += 1
             self._watch_paused_streak = 0

@@ -601,7 +601,14 @@ class ResourceManager:
         if os.path.isdir(self.repo) and not os.listdir(self.repo):
             os.rmdir(self.repo)
         if os.path.exists(self.repo):
-            raise RuntimeError(f"目标目录已存在但不是 git 仓库: {self.repo}")
+            # 目录在但没有 .git：多半是上次克隆中断 / .git 被清掉的残留。
+            # 挪到一边重新克隆，别让更新永远卡在「目标目录已存在但不是 git 仓库」。
+            if os.path.isdir(self.repo) and not os.path.isdir(os.path.join(self.repo, ".git")):
+                backup = f"{self.repo}.bak-{int(time.time())}"
+                os.rename(self.repo, backup)
+                logger.warning("资源目录没有 .git（疑似克隆中断），已挪到 %s 重新克隆", backup)
+            else:
+                raise RuntimeError(f"目标目录已存在但不是 git 仓库: {self.repo}")
         logger.info("Cloning %s into %s (shallow depth=1)...", remote_url, self.repo)
         self._emit_progress(
             active=True,
