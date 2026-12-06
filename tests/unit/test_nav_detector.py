@@ -515,3 +515,26 @@ def test_leak_count_none_while_mark_slides_in(detector):
 def test_no_leak_count_on_blank(detector):
     assert nd.split_leak_digits(np.full((1080, 1920, 3), 60, np.uint8)) is None
     assert detector.read_leak(np.full((1080, 1920, 3), 60, np.uint8)) is None
+
+
+def test_identify_card_full_uses_global_best(monkeypatch: pytest.MonkeyPatch) -> None:
+    """录轴用全库匹配：不该被 scope 里最像的另一个人带偏（伊内丝→明椒 的教训）。"""
+    import numpy as np
+
+    from waa.perception.card_detector import CardDetector
+
+    det = CardDetector()
+    monkeypatch.setattr(
+        det,
+        "_get_full_card_templates",
+        lambda: [
+            ("明椒", np.zeros((40, 40), np.uint8)),
+            ("伊内丝", np.ones((40, 40), np.uint8)),
+        ],
+    )
+    monkeypatch.setattr(
+        det,
+        "_best_card_identity",
+        lambda gray, card, templates, y_offset=0: ("伊内丝", 0.92),
+    )
+    assert det._identify_card_full(np.zeros((40, 40), np.uint8), {}) == "伊内丝"

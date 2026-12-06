@@ -1207,6 +1207,29 @@ class CardDetector:
             card["oper"] = best_name if (best_name is not None and best_score >= threshold) else None
         return cards
 
+    def _identify_card_full(
+        self,
+        gray: np.ndarray,
+        card: dict[str, Any],
+        *,
+        y_offset: int = 0,
+    ) -> str | None:
+        """对一张卡的头像做全库匹配：自定义绑定优先，其次全量官方头像，返回全局最像的。"""
+        with self._lock:
+            custom_snapshot = dict(self._custom_templates)
+        templates: list[tuple[str, np.ndarray]] = []
+        overridden: set[str] = set()
+        for cname, (_tpl60, tpl40) in custom_snapshot.items():
+            templates.append((cname, tpl40))
+            overridden.add(cname)
+        for name, tpl in self._get_full_card_templates():
+            if name not in overridden:
+                templates.append((name, tpl))
+        if not templates:
+            return None
+        best_name, best_score = self._best_card_identity(gray, card, templates, y_offset=y_offset)
+        return best_name if best_score >= CARD_MIN_MATCH else None
+
     def _collect_cached_templates(
         self,
         exclude: set[str],
@@ -1259,6 +1282,7 @@ class CardDetector:
         ry: float,
         *,
         scope_units: Iterable[str] | None = None,
+        use_full_library: bool = False,
     ) -> str | None:
         """Identify the operator card clicked near normalized frame coordinates `(rx, ry)`.
 
@@ -1268,6 +1292,10 @@ class CardDetector:
         cache, and `scope_units` (falling back to already-loaded cached templates; never
         crashes when no templates are available). Returns the highest-scoring unit with
         score `>= CARD_MIN_MATCH`, or `None`.
+
+        ``use_full_library=True`` 时跳过 scope 限定，直接拿全量干员头像库做匹配，返回全局最像的
+        那个。录轴用这个：录的时候根本不知道点的是谁，scope 里缺了人（比如名字打错）就会错认成
+        scope 里最像的另一个干员（伊内丝被认成明椒就是这么来的）。
         """
         if frame_bgr is None or getattr(frame_bgr, "size", 0) == 0:
             return None
@@ -1304,6 +1332,9 @@ class CardDetector:
         bx1, by1 = to_frame_ratio(cx + half_w, cy + half_h, frame_bgr)
         if not (bx0 <= target_rx <= bx1 and by0 <= target_ry <= by1):
             return None
+
+        if use_full_library:
+            return self._identify_card_full(gray, nearest_card, y_offset=y_offset)
 
         with self._lock:
             custom_snapshot = dict(self._custom_templates)

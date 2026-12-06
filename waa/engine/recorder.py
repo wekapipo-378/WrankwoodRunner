@@ -240,7 +240,9 @@ class AxisRecorder:
             return None
         scope = self._scope_units_fn() if self._scope_units_fn is not None else None
         try:
-            return self._card_detector.identify_card_at(frame, rx, ry, scope_units=scope)
+            return self._card_detector.identify_card_at(
+                frame, rx, ry, scope_units=scope, use_full_library=True
+            )
         except Exception:
             logger.debug("CardDetector.identify_card_at failed", exc_info=True)
             return None
