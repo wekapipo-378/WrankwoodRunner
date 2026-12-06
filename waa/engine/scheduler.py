@@ -316,6 +316,9 @@ class AxisScheduler:
         self._prev_ok: bool = True
         self._running: bool = False
         self._manual_resume_wait: bool = False
+        self._pause_watcher: threading.Thread | None = None
+        self._watch_running_streak = 0
+        self._watch_paused_streak = 0
         self._pause_action_resume_event = threading.Event()
         self._scope_units: tuple[str, ...] = tuple(doc.referenced_units())
         self._last_pause_trigger: int | None = None
@@ -365,6 +368,47 @@ class AxisScheduler:
         if not self.stop_event.is_set():
             self.exit_reason = reason
         self.stop_event.set()
+
+    # ---- 暂停语义统一：游戏被谁暂停，轴就跟着暂停 ----
+    def _start_pause_watcher(self) -> None:
+        """开一个轻量线程盯游戏的运行/暂停，外部按 Space/Esc 也能让轴停/继续。
+
+        用户自己按 Space 暂停 → 游戏暂停但我们没发暂停 → 视为手动暂停，置
+        ``manual_pause_event``（轴在下一个检查点 hold 住）；用户再按 Space 恢复 →
+        游戏恢复但事件还置着 → 清事件，轴继续跑。这样「暂停/手动暂停/意外暂停」、
+        「继续/手动继续/意外继续」就合成同一个东西了。
+        """
+        if self._pause_watcher is not None and self._pause_watcher.is_alive():
+            return
+        self._pause_watcher = threading.Thread(
+            target=self._pause_watcher_loop, name="waa-pause-watch", daemon=True
+        )
+        self._pause_watcher.start()
+
+    def _stop_pause_watcher(self) -> None:
+        self._pause_watcher = None  # 循环里看 self._running 为 False 就退出
+
+    def _pause_watcher_loop(self) -> None:
+        while self._running:
+            try:
+                self._watch_once(self.primitives.is_running())
+            except Exception:
+                pass
+            time.sleep(0.05)
+
+    def _watch_once(self, running: bool) -> None:
+        """镜像游戏状态到轴的暂停：连续 3 次同向才动作（图像识别滞后约 1 帧）。"""
+        if running:
+            self._watch_running_streak += 1
+            self._watch_paused_streak = 0
+        else:
+            self._watch_paused_streak += 1
+            self._watch_running_streak = 0
+        if self.manual_pause_event.is_set() or self._manual_resume_wait:
+            if self._watch_running_streak >= 3:
+                self.resume_manual()
+        elif self._watch_paused_streak >= 3 and not self.primitives.paused:
+            self.pause_manual()
 
     def pause_manual(self) -> None:
         self.manual_pause_event.set()
@@ -1526,6 +1570,7 @@ class AxisScheduler:
             self._configure_rate_events_locked(initial_cur)
 
         self._running = True
+        self._start_pause_watcher()
         self.state_store.set_phase("运行中")
         self.event_bus.publish("run_started", start_frame=initial_cur)
         stopped = False
@@ -1670,6 +1715,7 @@ class AxisScheduler:
             raise
         finally:
             self._running = False
+            self._stop_pause_watcher()
             logger.info("退出原因：%s", EXIT_REASON_TEXT.get(self.exit_reason or "", "异常"))
             if stopped:
                 self.manual_pause_event.clear()

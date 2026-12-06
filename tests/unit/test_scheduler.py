@@ -1268,10 +1268,12 @@ def test_pause_action_single_f6_toggle_resumes_immediately(
         nonlocal resume_calls
         resume_calls += 1
         clk.set_state(running=True, store=store)
+        prim.paused = False
         return True
 
     def _mock_pause(*_args: Any, **_kwargs: Any) -> bool:
         clk.set_state(running=False, store=store)
+        prim.paused = True
         return True
 
     prim.resume = _mock_resume  # type: ignore[method-assign]
@@ -2628,3 +2630,38 @@ def test_axis_roundtrip_keeps_speed() -> None:
     a = A(frame=30, kind="speed", speed=2)
     again = A.model_validate(a.model_dump())
     assert again.speed == 2 and again.kind == "speed"
+
+
+def test_external_pause_and_resume_mirror_axis_pause() -> None:
+    """游戏被谁暂停，轴就跟着暂停：人按 Space 停、再按 Space 恢复，轴一视同仁。"""
+    doc = AxisDocument(
+        settings=AxisSettings(end_pause=False),
+        actions=[AxisAction(id="sk", frame=300, kind="skill", unit="桃金娘", pos="D4")],
+    )
+    sched, store, _bus, _clk, _touch, _inp, prim = _make_wired_scheduler(doc, frame=200)
+    prim.paused = False  # 轴在正常跑，没自己按暂停
+
+    # 连续三次「游戏暂停」→ 轴进入手动暂停
+    for _ in range(3):
+        sched._watch_once(False)
+    assert sched.manual_pause_event.is_set()
+
+    # 单次「游戏恢复」不动作（防图像滞后误判），连续三次才恢复
+    sched._watch_once(True)
+    sched._watch_once(True)
+    assert sched.manual_pause_event.is_set()
+    sched._watch_once(True)
+    assert not sched.manual_pause_event.is_set()
+
+
+def test_own_pause_is_not_mirrored_as_external() -> None:
+    """我们自己按的暂停（primitives.paused=True）不该被当成外部暂停。"""
+    doc = AxisDocument(
+        settings=AxisSettings(end_pause=False),
+        actions=[AxisAction(id="sk", frame=300, kind="skill", unit="桃金娘", pos="D4")],
+    )
+    sched, store, _bus, _clk, _touch, _inp, prim = _make_wired_scheduler(doc, frame=200)
+    prim.paused = True  # 我们刚按了暂停
+    for _ in range(3):
+        sched._watch_once(False)
+    assert not sched.manual_pause_event.is_set()
