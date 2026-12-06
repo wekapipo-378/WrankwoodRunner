@@ -808,7 +808,6 @@ def test_waa_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
             "out_writable",
             "builtin_templates",
             "game_resources",
-            "frame_window",
         }.issubset(check_names)
     finally:
         rt.shutdown()

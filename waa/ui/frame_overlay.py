@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
-WS_EX_TRANSPARENT = 0x00000020  # 鼠标穿透：点击直接落到下面的游戏
 
 
 @dataclass
@@ -104,8 +103,15 @@ def format_lines(cfg: FrameOverlayConfig, state: dict[str, Any]) -> list[str]:
 class FrameOverlay:
     """独立线程里的置顶小窗；主线程只调 ``update`` / ``apply_config`` / ``close``。"""
 
-    def __init__(self, cfg: FrameOverlayConfig, *, on_close: Any = None) -> None:
+    def __init__(
+        self,
+        cfg: FrameOverlayConfig,
+        *,
+        on_close: Any = None,
+        on_move: Any = None,
+    ) -> None:
         self.cfg = cfg.clamped()
+        self._on_move = on_move  # 拖动松手时把新位置写回设置
         self._state: dict[str, Any] = {}
         self._state_lock = threading.Lock()
         self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
@@ -145,8 +151,14 @@ class FrameOverlay:
         root.configure(bg="#10151a")
         label = tk.Label(root, justify="left", anchor="w", bg="#10151a", fg="#e8f2f0")
         label.pack(padx=10, pady=6)
+        label.configure(cursor="fleur")
         self._apply_window(root, label)
         self._make_click_through(root)
+        for w in (root, label):
+            w.bind("<ButtonPress-1>", lambda e: self._drag_start(root, e))
+            w.bind("<B1-Motion>", lambda e: self._drag_move(root, e))
+            w.bind("<ButtonRelease-1>", lambda e: self._drag_end(root, e))
+        self._drag_off: tuple[int, int] | None = None
         root.geometry(f"+{self.cfg.x}+{self.cfg.y}")
         root.after(30, lambda: self._tick(root, label))
         self._ready.set()
@@ -165,14 +177,31 @@ class FrameOverlay:
             pass
         label.configure(font=("Consolas", cfg.font_px, "bold"))
 
+    def _drag_start(self, root: tk.Tk, event: tk.Event) -> None:
+        self._drag_off = (int(event.x_root) - root.winfo_x(), int(event.y_root) - root.winfo_y())
+
+    def _drag_move(self, root: tk.Tk, event: tk.Event) -> None:
+        if self._drag_off is None:
+            return
+        ox, oy = self._drag_off
+        root.geometry(f"+{int(event.x_root) - ox}+{int(event.y_root) - oy}")
+
+    def _drag_end(self, root: tk.Tk, event: tk.Event) -> None:
+        self._drag_off = None
+        x, y = root.winfo_x(), root.winfo_y()
+        self.cfg.x, self.cfg.y = x, y
+        if self._on_move is not None:
+            try:
+                self._on_move(x, y)
+            except Exception:
+                logger.debug("拖动位置写回失败", exc_info=True)
+
     def _make_click_through(self, root: tk.Tk) -> None:
         try:
             root.update_idletasks()
             hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
             style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            ctypes.windll.user32.SetWindowLongW(
-                hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT
-            )
+            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED)
         except Exception:
             logger.debug("设置鼠标穿透失败（不影响显示）", exc_info=True)
 

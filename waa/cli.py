@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
-import subprocess
 import sys
 import threading
 import time
@@ -17,7 +15,7 @@ import uvicorn
 
 import waa
 from waa.logging_setup import setup_logging
-from waa.paths import app_root, bundle_root, is_frozen
+from waa.paths import app_root, is_frozen
 from waa.platform.browser import open_url_deelevated
 from waa.platform.dpi import ensure_dpi_awareness
 from waa.platform.input_win32 import is_admin, relaunch_as_admin
@@ -36,7 +34,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
     parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
     parser.add_argument("--no-admin", action="store_true", help="不自动请求 UAC 管理员提权")
-    parser.add_argument("--no-frame-window", action="store_true", help="不启动三行半透明悬浮帧窗")
     parser.add_argument("--selftest", action="store_true", help="仅运行环境自检并退出")
     parser.add_argument("--verbose", action="store_true", help="输出详细 DEBUG 日志")
     return parser
@@ -69,45 +66,6 @@ def _wait_healthz_and_open(base_url: str, *, timeout_s: float = 15.0) -> None:
         open_url_deelevated(base_url)
     else:
         logger.warning("等待 %s 就绪超时（%.1fs），未自动打开浏览器", health_url, timeout_s)
-
-
-def _find_frame_window_cmd(frame_url: str, parent_pid: int) -> list[str] | None:
-    """Locate `WAA_frame.exe` (packaged) or `tools/frame_window.py` (development)."""
-    candidates = [
-        os.path.join(app_root(), "WAA_frame.exe"),
-        os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "WAA_frame.exe"),
-    ]
-    for exe in candidates:
-        if os.path.isfile(exe):
-            return [exe, "--url", frame_url, "--parent-pid", str(parent_pid)]
-
-    for root in (app_root(), bundle_root()):
-        script = os.path.join(root, "tools", "frame_window.py")
-        if os.path.isfile(script):
-            return [sys.executable, script, "--url", frame_url, "--parent-pid", str(parent_pid)]
-    return None
-
-
-def _launch_frame_window(frame_url: str, parent_pid: int) -> subprocess.Popen[bytes] | None:
-    cmd = _find_frame_window_cmd(frame_url, parent_pid)
-    if not cmd:
-        logger.debug("未找到悬浮帧窗程序（WAA_frame.exe 或 tools/frame_window.py），跳过拉起")
-        return None
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=app_root(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=flags,
-        )
-        logger.info("已启动悬浮帧窗（pid=%s）", proc.pid)
-        return proc
-    except Exception:
-        logger.warning("启动悬浮帧窗失败：%s", cmd, exc_info=True)
-        return None
 
 
 def _run_selftest_cli() -> int:
@@ -160,7 +118,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     display_host = _local_display_host(args.host)
     base_url = f"http://{display_host}:{args.port}"
-    frame_url = f"{base_url}/api/frame"
 
     # 4. Single-instance guard (prevents WGC / hotkey collisions on double-launch).
     mutex = SingleInstanceMutex(retries=2, retry_delay_s=0.2)
@@ -170,7 +127,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             open_url_deelevated(base_url)
         return 0
 
-    frame_proc: subprocess.Popen[bytes] | None = None
     try:
         # 5. Optional UAC elevation for Windows touch injection into elevated game process.
         if not args.no_admin and sys.platform == "win32" and not is_admin():
@@ -204,10 +160,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             opener.start()
 
-        # 7. Launch standalone floating frame window polling /api/frame.
-        if not args.no_frame_window:
-            frame_proc = _launch_frame_window(frame_url, os.getpid())
-
         # 8. Start Uvicorn with the FastAPI app.
         app = create_app()
         uvicorn.run(
@@ -218,11 +170,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 0
     finally:
-        if frame_proc is not None and frame_proc.poll() is None:
-            try:
-                frame_proc.terminate()
-            except Exception:
-                pass
         mutex.release()
 
 

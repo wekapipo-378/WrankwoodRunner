@@ -236,7 +236,7 @@ function onLoadStageMap(): void {
 
         <div class="flex items-center justify-between py-3">
           <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">打轴时暂停 (F5)</div>
+            <div class="text-[13.5px] font-medium text-[#33424a]">打轴时暂停</div>
           </div>
           <label class="switch">
             <input v-model="axis.settings.pause_on_mark" type="checkbox" @change="onSettingChange" />

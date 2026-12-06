@@ -5,7 +5,6 @@ UTF-8 中文都会让 cmd 拆错行。所以批处理脚本只做纯 ASCII 入�
 
 构建产物：
   - WAA.exe（主服务，入口 waa/cli.py，内置 web/dist 静态前端、waa/templates、waa/resources）
-  - WAA_frame.exe（独立 --onefile 纯标准库悬浮帧窗，入口 tools/frame_window.py）
 
 缓存说明：
   - 头像模板缓存已改用 SHA-256 内容指纹校验（waa/resources/manager.py），
@@ -104,26 +103,7 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
     """构建到 build/dist_<stamp>，不碰已有产物。"""
     out = BUILD / f"dist_{stamp}"
 
-    log("[1/4] 构建 WAA_frame.exe（纯标准库独立悬浮帧窗）")
-    run(
-        [
-            PY,
-            "-m",
-            "PyInstaller",
-            "--noconfirm",
-            "--onefile",
-            "--windowed",
-            "--name",
-            "WAA_frame",
-            "--distpath",
-            out,
-            "--workpath",
-            "build/pyinstaller_frame",
-            "tools/frame_window.py",
-        ]
-    )
-
-    log("[2/4] 构建 WAA.exe（WAA v2 本地服务主程序）")
+    log("[1/3] 构建 WAA.exe（WAA v2 本地服务主程序）")
     main_cmd: list[object] = [
         PY,
         "-m",
@@ -176,13 +156,12 @@ def copy_card_caches(app: Path) -> None:
 
 
 def assemble(out: Path, with_resources: bool, app: Path) -> None:
-    log(f"[3/4] 组装到 release/{app.name}")
+    log(f"[2/3] 组装到 release/{app.name}")
     src_app = out / "WAA"
     if not (src_app / "WAA.exe").exists():
         raise SystemExit(f"构建产物缺失：{src_app / 'WAA.exe'}")
 
     shutil.copytree(src_app, app, dirs_exist_ok=True)
-    shutil.copy2(out / "WAA_frame.exe", app / "WAA_frame.exe")
 
     readme_src = PKG / README
     if readme_src.exists():
@@ -219,7 +198,7 @@ def make_zip(app: Path) -> Path:
                 rel = os.path.relpath(full, app.parent)
                 z.write(full, Path(rel).as_posix())
                 n += 1
-    log(f"[4/4] 打包 {out.name}（{n} 个文件）")
+    log(f"[3/3] 打包 {out.name}（{n} 个文件）")
     return out
 
 

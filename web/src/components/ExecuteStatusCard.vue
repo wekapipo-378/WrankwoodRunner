@@ -99,22 +99,6 @@ function onClockModeChange(ev: Event): void {
     <!-- Top Row: Giant Frame Readout + Single-line Meta + Status & Clock Select -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
-        <div class="flex items-baseline gap-1.5">
-          <span
-            class="font-mono text-[44px] leading-none font-bold tracking-tight tabular"
-            :class="runtime.clock.in_battle || runtime.running ? 'text-[#2e8f7e]' : 'text-[#33424a]'"
-          >
-            {{ runtime.clock.frame }}
-          </span>
-          <span
-            v-if="runtime.clock.uncertainty > 0"
-            class="font-mono text-xs text-[#d9a441] tabular"
-            title="帧不确定度"
-          >
-            ±{{ runtime.clock.uncertainty }}
-          </span>
-        </div>
-
         <div class="text-[13px] text-[#8ba09b] font-mono tabular flex flex-wrap items-center gap-x-1.5">
           <span class="font-sans">当前帧</span>
           <span>·</span>
@@ -248,7 +232,7 @@ function onClockModeChange(ev: Event): void {
           class="btn-blue"
           @click="runMark()"
         >
-          记当前帧 (F5)
+          记当前帧
         </button>
 
         <button

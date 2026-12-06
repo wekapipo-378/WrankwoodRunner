@@ -1,4 +1,4 @@
-"""Unit tests for WAA v2 FastAPI server, WsHub, static frontend hosting, and frame_window."""
+"""Unit tests for WAA v2 FastAPI server, WsHub, and static frontend hosting."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-import tools.frame_window as frame_window
 import waa
 from waa.domain.axis import AxisAction, AxisDocument, AxisMeta, ClockMode
 from waa.engine.event_bus import EventBus
@@ -649,41 +648,6 @@ def test_static_frontend_hosting_present_and_missing(tmp_path: Path) -> None:
         # Unknown /api/* path must still 404 (not return index.html)
         r = client.get("/api/does-not-exist")
         assert r.status_code == 404
-
-
-def test_frame_window_helpers_handle_valid_and_offline() -> None:
-    # Legacy payload compatibility (`time` + `cost`)
-    frame, t_str, cost, alpha = frame_window.parse_frame_payload(
-        {"frame": 90, "time": "3.00s", "cost": "24", "alpha": 0.75}
-    )
-    assert (frame, t_str, cost, alpha) == ("90", "3.00s", "24", 0.75)
-
-    # Current `/api/frame` payload (`time_text`, `cost_phase`, `uncertainty`)
-    frame2, t_str2, cost2, alpha2 = frame_window.parse_frame_payload(
-        {
-            "frame": 240,
-            "uncertainty": 3,
-            "time_text": "00:08:00",
-            "cost_phase": "15/30",
-            "in_battle": True,
-        }
-    )
-    assert (frame2, t_str2, cost2, alpha2) == ("240~243", "00:08:00", "15/30", None)
-
-    # Missing `time_text`/`time` formats integer `frame` as mm:ss:ff (30fps), empty `cost_phase` -> "—"
-    frame3, t_str3, cost3, alpha3 = frame_window.parse_frame_payload(
-        {
-            "frame": 240,
-            "uncertainty": 0,
-            "cost_phase": "",
-            "in_battle": True,
-        }
-    )
-    assert (frame3, t_str3, cost3, alpha3) == ("240", "00:08:00", "—", None)
-
-    # Offline / invalid port degrades gracefully to dashes without raising
-    offline = frame_window.fetch_frame_state("http://127.0.0.1:1/api/frame", timeout_s=0.1)
-    assert offline == ("—", "—", "—", None)
 
 
 def test_recording_start_stop_and_conflict_while_running(tmp_path: Path) -> None:

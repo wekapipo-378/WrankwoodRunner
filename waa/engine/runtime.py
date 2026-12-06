@@ -353,7 +353,11 @@ class WaaRuntime:
         if self._overlay is not None:
             return
         try:
-            self._overlay = FrameOverlay(self._overlay_cfg)
+            def _on_move(x: int, y: int) -> None:
+                self._overlay_cfg.x, self._overlay_cfg.y = x, y
+                write_overlay_config(self._overlay_path, self._overlay_cfg)
+
+            self._overlay = FrameOverlay(self._overlay_cfg, on_move=_on_move)
             self._overlay.start()
         except Exception:
             logger.exception("帧数浮窗启动失败，不影响主流程")

@@ -8,7 +8,7 @@ import sys
 import threading
 from typing import Any
 
-from waa.paths import app_root, bundle_root, is_frozen
+from waa.paths import app_root, bundle_root
 from waa.platform.input_win32 import is_admin
 
 
@@ -112,18 +112,5 @@ def run_runtime_selftest(
         else f"not downloaded yet (git={'yes' if res_status.get('has_git') else 'no'})"
     )
     add_check("game_resources", res_present, res_detail, required=False)
-
-    # 10. Floating frame window companion
-    frame_target = (
-        os.path.join(app_root(), "WAA_frame.exe")
-        if is_frozen()
-        else os.path.join(app_root(), "tools", "frame_window.py")
-    )
-    add_check(
-        "frame_window",
-        os.path.isfile(frame_target),
-        frame_target if os.path.isfile(frame_target) else f"missing: {frame_target}",
-        required=False,
-    )
 
     return {"ok": core_ok, "checks": checks}

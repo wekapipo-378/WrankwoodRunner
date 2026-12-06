@@ -1337,7 +1337,7 @@ class AxisScheduler:
         cur = self.current_frame()
         if cur != frame:
             return False, None
-        self.state_store.set_phase(f"切换倍速：{int(want)} 倍速")
+        self.state_store.set_phase(f"{int(want)} 倍速")
         if not self.primitives.ensure_speed(int(want)):
             return False, None
         return True, self.current_frame()

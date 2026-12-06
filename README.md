@@ -12,7 +12,7 @@ v2 完成「存核脱壳」重构：**彻底剥离 Excel COM 运行时**，改�
 - **可切换帧时钟**：支持「费用条表（`cost_bar`）」「暂停键秒表（`logic_icon`，1X 等效逻辑秒积分）」「主备混合表（`hybrid`，费用条为主持续校准、失明/0 回费时秒表补盲）」。
 - **内置安全条件求值（`when`）**：微秒级 AST 白名单求值，支持 Pre-select（如 `cost >= 15 and prev_ok`）与 Unit-panel（如 `hp_cur < 100`，选人后同步左侧面板 OCR 求值）。
 - **收窄找卡与临时截图绑卡**：默认仅比对当前轴内干员（≤13 人），支持 WebUI 框选画面临时绑定新皮肤/召唤物，缓存改用 SHA-256 内容指纹。
-- **保留极轻游戏内悬浮帧窗**：`tools/frame_window.py`（纯标准库，轻量轮询 `/api/frame`）。
+- **内置置顶帧数浮窗**：`waa/ui/frame_overlay.py`（F7 开关，可拖动、可调字号/透明度）。
 
 ## 环境与快速启动
 
@@ -60,7 +60,7 @@ npm run dev
 ```powershell
 # 后端单元测试与静态检查
 .venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe -m ruff check waa tests tools/frame_window.py tools/build_release.py
+.venv\Scripts\python.exe -m ruff check waa tests tools
 
 # 前端类型检查与构建
 cd web
@@ -85,7 +85,7 @@ waa/
 ├── server/       FastAPI REST + 20Hz WebSocket 广播 + 静态前端托管
 └── cli.py        统一启动入口
 web/              Vue 3 + Vite + TypeScript + Tailwind 前端工程
-tools/            纯标准库悬浮帧窗（frame_window.py）与 PyInstaller 发布脚本
+tools/            PyInstaller 发布脚本（build_release.py）
 tests/            统一 pytest 单元测试与端到端集成测试
 ```
 

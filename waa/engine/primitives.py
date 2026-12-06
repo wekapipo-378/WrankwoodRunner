@@ -1147,14 +1147,8 @@ class ActionPrimitives:
 
         self._click_exit_bullet_point()
         hybrid_sleep(0.2)
-        exited = self._wait_bullet(False, 0.6)
-        logger.warning(
-            "按了%s %.1f 秒没退出子弹时间：没生效（技能常见原因是还没转好），这一步算失败；"
-            "已点空白退出子弹时间=%s",
-            label or f"0x{vk:x}",
-            KEY_CONFIRM,
-            exited,
-        )
+        self._wait_bullet(False, 0.6)
+        logger.warning("%s 没生效", label or f"0x{vk:x}")
         return False
 
     def deselect_unit(
