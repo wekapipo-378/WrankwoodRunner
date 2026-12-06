@@ -283,7 +283,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       return {
         tag: '[运行]',
         tagCls: 'text-[#2e8f7e]',
-        text: f != null ? `轴执行完毕（第 ${f} 帧），保持会话等待 F5/F6` : '轴执行完毕',
+        text: f != null ? `轴执行完毕（第 ${f} 帧），保持会话等待 F5` : '轴执行完毕',
       }
     }
 

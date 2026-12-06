@@ -231,7 +231,7 @@ function onClockModeChange(ev: Event): void {
           :disabled="busy"
           @click="runTogglePause()"
         >
-          {{ runtime.manual_paused ? '继续 (F6)' : '暂停 (F6)' }}
+          {{ runtime.manual_paused ? '继续' : '暂停' }}
         </button>
 
         <button
