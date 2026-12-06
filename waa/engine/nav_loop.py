@@ -219,7 +219,7 @@ class NavLoop:
 
     @property
     def in_battle(self) -> bool:
-        """战斗中 F5 / F6 照旧；其它时候（编队页、进图途中、等结算）算导航期。"""
+        """战斗中 F5 照旧；其它时候（编队页、进图途中、等结算）算导航期。"""
         return self._battle.is_set()
 
     def set_in_battle(self, on: bool) -> None:

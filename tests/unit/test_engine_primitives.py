@@ -279,7 +279,7 @@ def test_state_store_concurrent_rw_wait_seq_and_json_dict() -> None:
 
 
 # =====================================================================
-# 2. Deploy Two-Stage Drag + F6 Interrupt Defense (Invariant #1)
+# 2. Deploy Two-Stage Drag + 手动暂停中断保护 (Invariant #1)
 # =====================================================================
 
 
@@ -295,7 +295,7 @@ def test_drag_card_to_tile_f6_lifts_in_place() -> None:
 
     def on_move(count: int, _x: int, _y: int) -> None:
         active_during_moves.append(prim_ref[0].deploy_active)
-        # Trigger F6 mid-drag (after middle + 3 interpolation steps)
+        # 触发手动暂停（拖拽中途） (after middle + 3 interpolation steps)
         if count == 5:
             manual_pause.set()
 
@@ -337,7 +337,7 @@ def test_drag_direction_f6_reverses_to_origin_before_touch_up() -> None:
         nonlocal move_count
         move_count += 1
         active_during_moves.append(prim_ref[0].deploy_active)
-        # Trigger F6 on the 4th forward move
+        # 在第 4 步触发手动暂停
         if move_count == 4:
             manual_pause.set()
 
@@ -809,7 +809,7 @@ def test_clamp_direction_swipe_shifts_inward_at_right_edge_and_bounds_trajectory
         assert safe_left <= x <= safe_right
         assert safe_top <= y <= safe_bottom
 
-    # F6 interrupt during edge direction drag still reverse-drags to clamped start before touch_up
+    # 手动暂停中断 during edge direction drag still reverse-drags to clamped start before touch_up
     manual_pause = threading.Event()
     move_n = {"n": 0}
 

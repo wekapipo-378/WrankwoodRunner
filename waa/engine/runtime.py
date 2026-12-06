@@ -319,7 +319,6 @@ class WaaRuntime:
             mgr = self._hotkey_manager or GlobalHotkeyManager()
             self._hotkey_manager = mgr
             mgr.register("F5", self._on_hotkey_f5)
-            mgr.register("F6", self._on_hotkey_f6)
             try:
                 mgr.register("F7", self._on_hotkey_f7)
             except Exception:
@@ -402,9 +401,9 @@ class WaaRuntime:
         logging.getLogger("waa").addHandler(self._log_tail)
 
     def _nav_blocks_hotkey(self, key: str, what: str) -> bool:
-        """只有「程序正在按节点表点画面」时拦 F5 / F6（用户 2026-12-05 定）。
+        """只有「程序正在按节点表点画面」时拦 F5（用户 2026-12-05 定；F6 已取消）。
 
-        进图、战斗中、等结算都放行——这些时候按 F5 记帧、按 F6 暂停是正常的。
+        进图、战斗中、等结算都放行——这些时候按 F5 记帧是正常的。
         真正不能按的是程序在连点画面的时候：那时候暂停游戏会让后面的点击落到别的画面上。
         """
         with self._lock:
@@ -423,14 +422,6 @@ class WaaRuntime:
             self.mark_current_frame()
         except Exception:
             logger.exception("F5 hotkey handler failed")
-
-    def _on_hotkey_f6(self) -> None:
-        if self._nav_blocks_hotkey("F6", "手动暂停"):
-            return
-        try:
-            self.toggle_manual_pause()
-        except Exception:
-            logger.exception("F6 hotkey handler failed")
 
     def _on_hotkey_f8(self) -> None:
         """F8：拦住一切点击、松开按着的键，然后立即退出整个 WAA，不等手上的动作做完。"""

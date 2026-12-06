@@ -561,11 +561,12 @@ def _with_hotkeys(rt: WaaRuntime, hk: _FakeHotkeys) -> None:
     rt._start_hotkeys()
 
 
-def test_f8_registered_with_f5_f6(tmp_path: Path) -> None:
+def test_hotkeys_are_f5_f7_f8(tmp_path: Path) -> None:
     rt = _bare_runtime(tmp_path)
     hk = _FakeHotkeys()
     _with_hotkeys(rt, hk)
-    assert set(hk.callbacks) == {"F5", "F6", "F7", "F8"}  # F7 = 帧数浮窗开关
+    # F6 已取消（用户自己用 Space/Esc 暂停）；F7 = 帧数浮窗开关
+    assert set(hk.callbacks) == {"F5", "F7", "F8"}
     assert rt._f8_ok is True
 
 
@@ -670,25 +671,23 @@ def _hotkey_runtime(
     return rt, hits
 
 
-def test_f5_f6_blocked_only_while_clicking_pages(
+def test_f5_blocked_only_while_clicking_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """只有程序在连点画面时才拦（用户 2026-12-05 定）。"""
+    """只有程序在连点画面时才拦（用户 2026-12-05 定；F6 已取消）。"""
     rt, hits = _hotkey_runtime(tmp_path, monkeypatch)
     t, gate = _alive_thread()
     rt._run_thread, rt._nav_loop = t, _nav()  # type: ignore[assignment]
     rt._nav_walking.set()
     with caplog.at_level(logging.INFO):
         rt._on_hotkey_f5()
-        rt._on_hotkey_f6()
     assert hits == []
     lines = [r.getMessage() for r in caplog.records if "正在点画面" in r.getMessage()]
-    assert len(lines) == 2
-    assert "F5" in lines[0] and "F6" in lines[1]
+    assert len(lines) == 1 and "F5" in lines[0]
     rt._nav_walking.clear()
     rt._on_hotkey_f5()
-    rt._on_hotkey_f6()
-    assert hits == ["F5", "F6"]
+    assert hits == ["F5"]
+    gate.set()
     gate.set()
     t.join(1)
 
@@ -697,7 +696,7 @@ def _screen_in_battle(rt: WaaRuntime, monkeypatch: pytest.MonkeyPatch, on: bool)
     monkeypatch.setattr(rt._state_store, "clock", lambda: SimpleNamespace(in_battle=on))
 
 
-def test_f5_f6_work_in_battle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_f5_works_in_battle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rt, hits = _hotkey_runtime(tmp_path, monkeypatch)
     t, gate = _alive_thread()
     nav = _nav()
@@ -705,22 +704,20 @@ def test_f5_f6_work_in_battle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     _screen_in_battle(rt, monkeypatch, True)
     rt._run_thread, rt._nav_loop = t, nav  # type: ignore[assignment]
     rt._on_hotkey_f5()
-    rt._on_hotkey_f6()
-    assert hits == ["F5", "F6"]
+    assert hits == ["F5"]
     gate.set()
     t.join(1)
 
 
-def test_f5_f6_unchanged_without_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_f5_unchanged_without_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rt, hits = _hotkey_runtime(tmp_path, monkeypatch)
     rt._on_hotkey_f5()
-    rt._on_hotkey_f6()
     rt._nav_loop = _nav()  # 循环已结束：工作线程不在了
     rt._on_hotkey_f5()
-    assert hits == ["F5", "F6", "F5"]
+    assert hits == ["F5", "F5"]
 
 
-def test_f5_f6_work_until_battle_over(
+def test_f5_works_until_battle_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """结算后调度器要 3 秒才认定离开战斗：这 3 秒画面已不是战斗，但还在这一把里，照常放行。"""
@@ -731,8 +728,7 @@ def test_f5_f6_work_until_battle_over(
     _screen_in_battle(rt, monkeypatch, False)
     rt._run_thread, rt._nav_loop = t, nav  # type: ignore[assignment]
     rt._on_hotkey_f5()
-    rt._on_hotkey_f6()
-    assert hits == ["F5", "F6"]
+    assert hits == ["F5"]
     gate.set()
     t.join(1)
 

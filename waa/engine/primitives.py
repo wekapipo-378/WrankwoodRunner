@@ -1,10 +1,10 @@
-"""Battle-tested action execution primitives with injectable I/O and F6 interrupt safety.
+"""Battle-tested action execution primitives with injectable I/O and 手动暂停中断 safety.
 
 Preserves all field-verified invariants from legacy `waa/core/executor.py`:
 - Multi-anchor `ViewportGeometry` coordinate conversion (16:9 & 16:10, top/bottom/map).
 - Visual HUD pause/resume with `PAUSE_TRUST_S=1.5` trust window preventing visual-lag double toggle.
 - Rightmost-card-first bullet-time entry (recording `entry_card_is_target`) and fresh-sample-guarded exit.
-- Two-stage deploy drag with F6 interrupt defense:
+- Two-stage deploy drag with 手动暂停中断 defense:
   * During card drag -> lift finger in-place (`"f6"`).
   * During direction drag -> NEVER lift mid-drag; reverse-drag along visited points back to start, then lift (`"f6"`).
 - Real Win32 mouse click for Squad "Start Operation" button (`click_start_operation`) and cursor parking (`park_cursor`).
@@ -231,7 +231,7 @@ class ActionPrimitives:
         self._last_running: bool | None = None
         self._esc_held: bool = False
 
-        # Invariant #1: while True, hotkey handler defers F6 pause to the deploy drag flow.
+        # Invariant #1: while True, 热键处理器把手动暂停延后到 to the deploy drag flow.
         self.deploy_active: bool = False
 
         # Bullet-time entry card tracking (Invariant #7)
@@ -881,9 +881,9 @@ class ActionPrimitives:
 
         raise RuntimeError(f"过帧失败：{before} 连续 {STEP_ATTEMPTS} 次没有进入下一帧")
 
-    # ---- Two-stage Deploy Drag with F6 Interrupt Defense (Invariant #1) ----
+    # ---- Two-stage Deploy Drag with 手动暂停中断保护 (Invariant #1) ----
     def _wait_drag_or_f6(self, seconds: float, pos: tuple[int, int]) -> bool:
-        """Sleep during card drag; if F6 triggers, lift finger in-place and return True."""
+        """Sleep during card drag; 如果手动暂停触发, lift finger in-place and return True."""
         end = time.perf_counter() + max(0.0, float(seconds))
         while time.perf_counter() < end:
             if self.manual_pause_event.is_set():
@@ -891,7 +891,7 @@ class ActionPrimitives:
                     self.touch.touch_up(*pos)
                 except Exception:
                     pass
-                logger.info("F6 interrupted card drag: lifted touch in-place at %s", pos)
+                logger.info("手动暂停中断ed card drag: lifted touch in-place at %s", pos)
                 return True
             remaining = end - time.perf_counter()
             hybrid_sleep(min(0.005, max(0.0, remaining)))
@@ -900,12 +900,12 @@ class ActionPrimitives:
                 self.touch.touch_up(*pos)
             except Exception:
                 pass
-            logger.info("F6 interrupted card drag: lifted touch in-place at %s", pos)
+            logger.info("手动暂停中断ed card drag: lifted touch in-place at %s", pos)
             return True
         return False
 
     def _wait_f6(self, seconds: float) -> bool:
-        """Sleep during direction drag without lifting touch; returns True if F6 triggered."""
+        """Sleep during direction drag without lifting touch; 手动暂停触发时返回 True."""
         end = time.perf_counter() + max(0.0, float(seconds))
         while time.perf_counter() < end:
             if self.manual_pause_event.is_set():
@@ -1047,7 +1047,7 @@ class ActionPrimitives:
                 self.touch.touch_move(*p)
                 hybrid_sleep(DEPLOY_DRAG_STEP)
             self.touch.touch_up(*points[0])
-            logger.info("F6 interrupted direction drag: reverse-dragged to origin %s", points[0])
+            logger.info("手动暂停中断ed direction drag: reverse-dragged to origin %s", points[0])
 
         self.deploy_active = True
         try:
