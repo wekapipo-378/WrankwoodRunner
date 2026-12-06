@@ -1596,29 +1596,36 @@ class WaaRuntime:
         )
         try:
             prim._click_pause()
+            prim._wait_pause_state(False, 0.25)
         except Exception as exc:
             logger.debug("Observe-mode F5 pause tap failed: %r", exc)
 
     def mark_current_frame(self) -> tuple[AxisAction, int]:
-        """F5: record current logical frame as a new action on the current axis."""
-        frame = int(self._state_store.clock().frame)
-        action = AxisAction(frame=frame, kind="noop", enabled=True, note="F5记帧")
+        """F5: 先按「打轴时暂停」停住，再读帧记点——记的帧 = 游戏停住的那一帧。"""
         with self._lock:
             if self._doc is None:
                 self._doc = AxisDocument(meta=AxisMeta(name="打轴记录"))
+            doc, scheduler, running = self._doc, self._scheduler, self.is_running
+
+        # 先停再记（原来先记再停，Esc 有 65~80ms 延迟，停会落在记下的帧之后几帧）
+        if doc.settings.pause_on_mark:
+            if running and scheduler is not None:
+                if not scheduler.manual_pause_event.is_set():
+                    self.pause_run()
+            else:
+                clk = self._state_store.clock()
+                hud = self._state_store.hud()
+                game_running = clk.running if clk.running is not None else hud.running
+                if clk.in_battle and game_running is True:
+                    self._pause_game_in_observe_mode()
+
+        frame = int(self._state_store.clock().frame)
+        action = AxisAction(frame=frame, kind="noop", enabled=True, note="F5记帧")
+        with self._lock:
             self._doc.actions.append(action)
             self._doc.ensure_unique_ids()
-            doc, scheduler, running = self._doc, self._scheduler, self.is_running
         if running and scheduler is not None:
             scheduler.hot_update_axis(doc)
-            if doc.settings.pause_on_mark and not scheduler.manual_pause_event.is_set():
-                self.pause_run()
-        elif doc.settings.pause_on_mark:
-            clk = self._state_store.clock()
-            hud = self._state_store.hud()
-            game_running = clk.running if clk.running is not None else hud.running
-            if clk.in_battle and game_running is True:
-                self._pause_game_in_observe_mode()
         self._event_bus.publish(
             "frame_marked",
             frame=frame,

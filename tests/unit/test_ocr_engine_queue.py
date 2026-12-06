@@ -134,7 +134,7 @@ def test_frame_overlay_lines_respect_switches() -> None:
 
     state = {"frame": 120, "phase": "步进中", "speed_m": 2.0, "bullet": True, "log": "点演习"}
     on = format_lines(FrameOverlayConfig(), state)
-    assert on[0].startswith("120") and "步进中" in on[1] and "2x" in on[2] and on[3] == "点演习"
+    assert on[0].startswith("120") and "步进中" in on[1] and on[2] == "子弹时间" and on[3] == "点演习"
     off = format_lines(
         FrameOverlayConfig(show_phase=False, show_speed=False, show_log=False), state
     )

@@ -90,9 +90,10 @@ def format_lines(cfg: FrameOverlayConfig, state: dict[str, Any]) -> list[str]:
         phase = state.get("phase") or "未开始"
         lines.append(str(phase))
     if cfg.show_speed:
-        speed = state.get("speed_m") or 1.0
-        bullet = " · 子弹时间" if state.get("bullet") else ""
-        lines.append(f"{speed:g}x{bullet}")
+        if state.get("bullet"):
+            lines.append("子弹时间")
+        else:
+            lines.append(f"{state.get('speed_m') or 1.0:g}x")
     if cfg.show_log:
         text = str(state.get("log") or "").strip()
         if text:
