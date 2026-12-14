@@ -89,8 +89,7 @@ export interface FrameOverlayConfig {
   show_phase: boolean
   show_speed: boolean
   show_log: boolean
-  x: number
-  y: number
+  corner: 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
 }
 
 export const api = {

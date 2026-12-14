@@ -4,7 +4,7 @@ import { onMounted, ref } from 'vue'
 import { api, type FrameOverlayConfig } from '../api/client'
 import { pushToast } from '../stores/waaStore'
 
-// 帧数浮窗：显示开关、字号、透明度、四项信息开关（F7 也能开关）
+// 帧数浮窗：显示开关、字号、透明度、四项信息开关、贴在哪个角（F7 也能开关）
 const cfg = ref<FrameOverlayConfig>({
   enabled: false,
   font_px: 22,
@@ -13,8 +13,7 @@ const cfg = ref<FrameOverlayConfig>({
   show_phase: true,
   show_speed: true,
   show_log: true,
-  x: 40,
-  y: 120,
+  corner: 'top_left',
 })
 const loading = ref(false)
 const saving = ref(false)
@@ -55,6 +54,13 @@ const items: Array<{ key: 'show_frame' | 'show_phase' | 'show_speed' | 'show_log
   { key: 'show_speed', label: '倍速' },
   { key: 'show_log', label: '运行日志' },
 ]
+
+const corners: Array<{ value: FrameOverlayConfig['corner']; label: string }> = [
+  { value: 'top_left', label: '左上' },
+  { value: 'top_right', label: '右上' },
+  { value: 'bottom_left', label: '左下' },
+  { value: 'bottom_right', label: '右下' },
+]
 </script>
 
 <template>
@@ -71,6 +77,18 @@ const items: Array<{ key: 'show_frame' | 'show_phase' | 'show_speed' | 'show_log
         <span class="slider" />
       </label>
     </div>
+
+    <label class="flex items-center justify-between gap-3">
+      <span class="text-[13.5px] font-medium text-[#33424a]">位置</span>
+      <select
+        v-model="cfg.corner"
+        class="paper-select w-24"
+        :disabled="loading || saving"
+        @change="save()"
+      >
+        <option v-for="c in corners" :key="c.value" :value="c.value">{{ c.label }}</option>
+      </select>
+    </label>
 
     <label class="flex items-center justify-between gap-3">
       <span class="text-[13.5px] font-medium text-[#33424a]">字号</span>

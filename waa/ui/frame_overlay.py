@@ -4,7 +4,10 @@
 浮窗线程按 20 次/秒读这份文本重画。
 
 设置存在 ``out/frame_overlay.json``：显示开关、字号、透明度、四项信息开关、位置。
-窗口是「鼠标穿透」的：点它等于点游戏，不会抢焦点。
+窗口一直是「点击穿透」的：点到它盖住的地方会落到游戏上，所以不能拖，位置在网页里四个角选一个。
+
+窗口只在启动时建一次，之后开关只是显示 / 隐藏：Tk 建窗口时会强行抢前台，跑轴中途再建
+就会把键盘从游戏抢走（拒绝激活也不行，前台会变成「谁都不是」，按键照样丢）。
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import os
 import queue
 import threading
 import tkinter as tk
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -24,6 +28,32 @@ logger = logging.getLogger(__name__)
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
+WS_EX_TRANSPARENT = 0x00000020
+WS_EX_NOACTIVATE = 0x08000000
+LWA_ALPHA = 0x00000002
+
+CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")
+MARGIN_PX = 8  # 离窗口边留的空
+
+Area = tuple[int, int, int, int]  # 左、上、宽、高（屏幕像素）
+
+
+def corner_geometry(corner: str, area: Area, screen: tuple[int, int]) -> str:
+    """算出贴在 ``area`` 某个角的 tk 位置串。
+
+    靠右 / 靠下时用 tk 的「-距离」写法（从屏幕右 / 下边往回量），文字变长时浮窗自己往里长。
+    """
+    left, top, width, height = area
+    vertical, horizontal = corner.split("_")
+    if horizontal == "left":
+        x = f"+{left + MARGIN_PX}"
+    else:
+        x = f"-{screen[0] - (left + width) + MARGIN_PX}"
+    if vertical == "top":
+        y = f"+{top + MARGIN_PX}"
+    else:
+        y = f"-{screen[1] - (top + height) + MARGIN_PX}"
+    return x + y
 
 
 @dataclass
@@ -35,8 +65,7 @@ class FrameOverlayConfig:
     show_phase: bool = True
     show_speed: bool = True
     show_log: bool = True
-    x: int = 40
-    y: int = 120
+    corner: str = "top_left"  # 贴在游戏窗口哪个角，见 CORNERS
 
     def clamped(self) -> FrameOverlayConfig:
         """把网页传上来的值收进合理范围，坏值一律回默认。"""
@@ -48,8 +77,7 @@ class FrameOverlayConfig:
             show_phase=bool(self.show_phase),
             show_speed=bool(self.show_speed),
             show_log=bool(self.show_log),
-            x=int(self.x if self.x is not None else 40),
-            y=int(self.y if self.y is not None else 120),
+            corner=self.corner if self.corner in CORNERS else "top_left",
         )
 
 
@@ -109,16 +137,18 @@ class FrameOverlay:
         cfg: FrameOverlayConfig,
         *,
         on_close: Any = None,
-        on_move: Any = None,
+        area: Callable[[], Area | None] | None = None,
     ) -> None:
         self.cfg = cfg.clamped()
-        self._on_move = on_move  # 拖动松手时把新位置写回设置
+        self._area = area  # 问游戏窗口现在在哪；没有游戏时返回 None，浮窗贴屏幕的角
+        self._geometry = ""
         self._state: dict[str, Any] = {}
         self._state_lock = threading.Lock()
         self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._on_close = on_close
         self._ready = threading.Event()
+        self._shown = False
 
     # ---- 对外 ----
     def start(self) -> None:
@@ -142,25 +172,11 @@ class FrameOverlay:
     # ---- 线程内 ----
     def _run(self) -> None:
         try:
-            root = tk.Tk()
+            root, label = self._build_window()
         except Exception:
             logger.exception("帧数浮窗起不来（没有显示环境？）")
             self._ready.set()
             return
-        root.overrideredirect(True)
-        root.attributes("-topmost", True)
-        root.configure(bg="#10151a")
-        label = tk.Label(root, justify="left", anchor="w", bg="#10151a", fg="#e8f2f0")
-        label.pack(padx=10, pady=6)
-        label.configure(cursor="fleur")
-        self._apply_window(root, label)
-        self._make_click_through(root)
-        for w in (root, label):
-            w.bind("<ButtonPress-1>", lambda e: self._drag_start(root, e))
-            w.bind("<B1-Motion>", lambda e: self._drag_move(root, e))
-            w.bind("<ButtonRelease-1>", lambda e: self._drag_end(root, e))
-        self._drag_off: tuple[int, int] | None = None
-        root.geometry(f"+{self.cfg.x}+{self.cfg.y}")
         root.after(30, lambda: self._tick(root, label))
         self._ready.set()
         try:
@@ -170,6 +186,46 @@ class FrameOverlay:
         finally:
             root.destroy()
 
+    def _build_window(self) -> tuple[tk.Tk, tk.Label]:
+        user32 = ctypes.WinDLL("user32")  # 单独一份，改参数类型不影响别处
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        front = user32.GetForegroundWindow()
+        root = tk.Tk()
+        root.withdraw()
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.configure(bg="#10151a")
+        label = tk.Label(root, justify="left", anchor="w", bg="#10151a", fg="#e8f2f0")
+        label.pack(padx=10, pady=6)
+        self._apply_window(root, label)
+        self._sync_click_through(root)
+        self._sync_place(root)
+        root.update()
+        if front and user32.GetForegroundWindow() != front:
+            user32.SetForegroundWindow(front)  # 建窗口时被 Tk 抢走的，还回去
+        self._sync_shown(root)
+        return root, label
+
+    def _sync_shown(self, root: tk.Tk) -> None:
+        """按 ``cfg.enabled`` 显示 / 隐藏。"""
+        if self.cfg.enabled == self._shown:
+            return
+        self._shown = self.cfg.enabled
+        if self._shown:
+            root.deiconify()
+        else:
+            root.withdraw()
+
+    def _sync_place(self, root: tk.Tk) -> None:
+        """贴到选的那个角；游戏窗口挪了、换了角就跟过去。"""
+        screen = (root.winfo_screenwidth(), root.winfo_screenheight())
+        area = self._area() if self._area is not None else None
+        geometry = corner_geometry(self.cfg.corner, area or (0, 0, *screen), screen)
+        if geometry != self._geometry:
+            self._geometry = geometry
+            root.geometry(geometry)
+
     def _apply_window(self, root: tk.Tk, label: tk.Label) -> None:
         cfg = self.cfg
         try:
@@ -178,33 +234,20 @@ class FrameOverlay:
             pass
         label.configure(font=("Consolas", cfg.font_px, "bold"))
 
-    def _drag_start(self, root: tk.Tk, event: tk.Event) -> None:
-        self._drag_off = (int(event.x_root) - root.winfo_x(), int(event.y_root) - root.winfo_y())
-
-    def _drag_move(self, root: tk.Tk, event: tk.Event) -> None:
-        if self._drag_off is None:
-            return
-        ox, oy = self._drag_off
-        root.geometry(f"+{int(event.x_root) - ox}+{int(event.y_root) - oy}")
-
-    def _drag_end(self, root: tk.Tk, event: tk.Event) -> None:
-        self._drag_off = None
-        x, y = root.winfo_x(), root.winfo_y()
-        self.cfg.x, self.cfg.y = x, y
-        if self._on_move is not None:
-            try:
-                self._on_move(x, y)
-            except Exception:
-                logger.debug("拖动位置写回失败", exc_info=True)
-
-    def _make_click_through(self, root: tk.Tk) -> None:
+    def _sync_click_through(self, root: tk.Tk) -> None:
+        """保持点击穿透。每次刷新都核对：改透明度时 tk 会重写窗口样式。"""
         try:
             root.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED)
+            user32 = ctypes.windll.user32
+            hwnd = user32.GetParent(root.winfo_id())
+            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            want = style | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+            if want != style:
+                user32.SetWindowLongW(hwnd, GWL_EXSTYLE, want)
+                # 刚加上分层样式的窗口不给透明度就不显示
+                user32.SetLayeredWindowAttributes(hwnd, 0, round(self.cfg.alpha * 255), LWA_ALPHA)
         except Exception:
-            logger.debug("设置鼠标穿透失败（不影响显示）", exc_info=True)
+            logger.debug("设置点击穿透失败（不影响显示）", exc_info=True)
 
     def _tick(self, root: tk.Tk, label: tk.Label) -> None:
         try:
@@ -215,8 +258,11 @@ class FrameOverlay:
                     return
                 if kind == "config":
                     self._apply_window(root, label)
+                    self._sync_shown(root)
         except queue.Empty:
             pass
+        self._sync_click_through(root)
+        self._sync_place(root)
         with self._state_lock:
             state = dict(self._state)
         text = "\n".join(format_lines(self.cfg, state))

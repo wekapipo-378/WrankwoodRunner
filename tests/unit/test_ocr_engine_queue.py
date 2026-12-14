@@ -122,11 +122,15 @@ def test_frame_overlay_config_roundtrip(tmp_path) -> None:
     p = tmp_path / "frame_overlay.json"
     cfg = write_config(
         p,
-        FrameOverlayConfig(enabled=True, font_px=999, alpha=0.0, show_log=False, x=-30, y=500),
+        FrameOverlayConfig(enabled=True, font_px=999, alpha=0.0, show_log=False, corner="乱写"),
     )
     assert cfg.font_px == 64 and abs(cfg.alpha - 0.15) < 1e-9
     back = read_config(p)
-    assert back.enabled is True and back.show_log is False and back.y == 500
+    assert back.enabled is True and back.show_log is False and back.corner == "top_left"
+    write_config(p, FrameOverlayConfig(corner="bottom_right"))
+    assert read_config(p).corner == "bottom_right"
+    p.write_text('{"enabled": true, "x": 102, "y": 150}', encoding="utf-8")  # 以前存的坐标：忽略
+    assert read_config(p) == FrameOverlayConfig(enabled=True)
 
 
 def test_frame_overlay_lines_respect_switches() -> None:

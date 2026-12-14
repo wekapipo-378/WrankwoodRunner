@@ -339,26 +339,17 @@ class WaaRuntime:
     def set_frame_overlay_config(self, cfg: FrameOverlayConfig) -> dict[str, Any]:
         """网页保存浮窗设置：写文件，开/关窗口立即生效（不用重启）。"""
         self._overlay_cfg = write_overlay_config(self._overlay_path, cfg)
-        if self._overlay_cfg.enabled:
-            self._ensure_overlay()
-            if self._overlay is not None:
-                self._overlay.apply_config(self._overlay_cfg)
-        elif self._overlay is not None:
-            self._overlay.close()
-            self._overlay = None
+        self._ensure_overlay()
+        if self._overlay is not None:
+            self._overlay.apply_config(self._overlay_cfg)
         return self.get_frame_overlay_config()
 
     def _ensure_overlay(self) -> None:
-        if not self._overlay_cfg.enabled:
-            return
+        """浮窗关着也先建好（藏着）：跑轴中途才建会把前台从游戏抢走。"""
         if self._overlay is not None:
             return
         try:
-            def _on_move(x: int, y: int) -> None:
-                self._overlay_cfg.x, self._overlay_cfg.y = x, y
-                write_overlay_config(self._overlay_path, self._overlay_cfg)
-
-            self._overlay = FrameOverlay(self._overlay_cfg, on_move=_on_move)
+            self._overlay = FrameOverlay(self._overlay_cfg, area=self._game_area)
             self._overlay.start()
         except Exception:
             logger.exception("帧数浮窗启动失败，不影响主流程")
@@ -366,13 +357,27 @@ class WaaRuntime:
             return
         threading.Thread(target=self._overlay_loop, name="waa-overlay-feed", daemon=True).start()
 
+    def _game_area(self) -> tuple[int, int, int, int] | None:
+        """游戏画面在屏幕上的位置；没找到游戏或窗口最小化时返回 None。"""
+        hwnd = self._clock_pump.hwnd
+        if not hwnd:
+            return None
+        try:
+            left, top, width, height = client_rect(hwnd)
+        except OSError:
+            return None
+        return (left, top, width, height) if width > 0 and height > 0 else None
+
     def _overlay_loop(self) -> None:
         """把状态喂给浮窗：50 毫秒一次，只读快照，不碰调度。"""
-        while self._overlay is not None:
+        while (overlay := self._overlay) is not None:
+            if not self._overlay_cfg.enabled:
+                time.sleep(0.05)
+                continue
             snap = self._state_store.snapshot()
             clock = getattr(snap, "clock", None)
             hud = getattr(snap, "hud", None)
-            self._overlay.update(
+            overlay.update(
                 {
                     "frame": getattr(clock, "frame", None),
                     "phase": getattr(snap, "phase", None),
