@@ -18,7 +18,7 @@ out/
 
 # Personal axis files (keep standard template only)
 axes/*.xlsx
-!axes/WAA_标准模板.xlsx
+!axes/WWR_标准模板.xlsx
 axes/~$*
 
 # Local internal notes & third-party references

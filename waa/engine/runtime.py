@@ -435,7 +435,7 @@ class WaaRuntime:
 
     def _on_hotkey_f8(self) -> None:
         """F8：拦住一切点击、松开按着的键，然后立即退出整个 WAA，不等手上的动作做完。"""
-        logger.warning("F8：立即退出 WAA")
+        logger.warning("F8：立即退出 WWR")
         try:
             self._gate.close()
         finally:
@@ -988,7 +988,7 @@ class WaaRuntime:
             if nav is not None:
                 nav.start_watch()  # 进图前就开始看：判成败要战斗结尾的血量
             logger.info(
-                "=== WAA run start | version=%s (%s) | axis=%s | start_frame=%s | clock=%s"
+                "=== WWR run start | version=%s (%s) | axis=%s | start_frame=%s | clock=%s"
                 " | round=%d | log=%s ===",
                 __version__,
                 VERSION_CHANNEL,
@@ -1027,7 +1027,7 @@ class WaaRuntime:
                     nav.request_stop(text)
             snap = self._state_store.snapshot()
             logger.info(
-                "=== WAA run end | version=%s (%s) | phase=%s | axis=%s | error=%s ===",
+                "=== WWR run end | version=%s (%s) | phase=%s | axis=%s | error=%s ===",
                 __version__,
                 VERSION_CHANNEL,
                 snap.phase,

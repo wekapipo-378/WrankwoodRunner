@@ -7,7 +7,7 @@ LOG = """\
 13:37:49.079 [WARNING] waa.engine.scheduler: Pause overshot target=30 landing=32
 13:37:59.504 [WARNING] waa.engine.primitives: Action key 技能 E (vk=0x45) did not take effect
 13:38:10.716 [WARNING] waa.engine.primitives: Action key 技能 E (vk=0x45) did not take effect
-13:40:00.587 [INFO] waa.engine.runtime: === WAA run start | round=2
+13:40:00.587 [INFO] waa.engine.runtime: === WWR run start | round=2
 13:40:46.267 [ERROR] waa.engine.runtime: 出错了 7
 """.splitlines()
 

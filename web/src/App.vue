@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
       <!-- Minimalist Header Card -->
       <header class="paper-card px-6 py-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-baseline gap-2.5">
-          <h1 class="text-[21px] font-semibold tracking-[2px] text-[#33424a] leading-none">WAA</h1>
+          <h1 class="text-[21px] font-semibold tracking-[2px] text-[#33424a] leading-none">WWR</h1>
           <span class="text-[12.5px] text-[#8ba09b]">明日方舟帧级轴编辑器</span>
         </div>
 

@@ -271,7 +271,7 @@ def build_ai_conversion_prompt() -> str:
         "meta": {
             "name": "1-7_示例轴",
             "stage_code": "1-7",
-            "author": "WAA",
+            "author": "WWR",
             "updated_at": "",
         },
         "settings": {
@@ -338,7 +338,7 @@ def build_ai_conversion_prompt() -> str:
 
     return (
         "请把下面我提供的明日方舟打轴资料（Excel 表格、文字攻略或 PRTS 轴）"
-        "转换为合法的 WAA v2 JSON 轴文件。\n"
+        "转换为合法的 WWR JSON 轴文件。\n"
         "要求：只输出纯 JSON（不要加多余解释），严格遵守以下字段规范：\n\n"
         "1. 顶层结构：`schema_version` 固定为 `1`，包含 `meta`、`settings`、`actions`。\n"
         "2. `meta`：`name`（轴名）、`stage_code`（关卡代号，如 `1-7`）、`author`（作者）。\n"

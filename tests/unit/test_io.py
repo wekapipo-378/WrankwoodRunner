@@ -181,14 +181,14 @@ def test_build_ai_conversion_prompt_contains_valid_example() -> None:
 
 
 def test_import_real_waa_template_xlsx() -> None:
-    template_path = os.path.join(app_root(), "waa", "templates", "WAA_标准模板.xlsx")
+    template_path = os.path.join(app_root(), "waa", "templates", "WWR_标准模板.xlsx")
     assert os.path.exists(template_path), f"Missing template: {template_path}"
 
     doc, warnings = import_waa_xlsx(template_path)
     # Standard template uses bare numbers 4 / 5 for 1x/2x lead_ms -> 2 mild conversion hints
     assert len(warnings) == 2
     assert all("换算为" in w and "ms" in w for w in warnings)
-    assert doc.meta.name == "WAA_标准模板"
+    assert doc.meta.name == "WWR_标准模板"
     assert doc.settings.cost_rates == [100.0]
     assert doc.settings.default_2x is True
     assert doc.settings.start_pause is False

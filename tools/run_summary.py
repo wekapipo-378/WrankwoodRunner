@@ -58,7 +58,7 @@ def summarize_log(lines: Iterable[str]) -> LogSummary:
         out.levels[level] += 1
         if level in ("WARNING", "ERROR", "CRITICAL"):
             out.problems[(level, _template(msg))] += 1
-        if msg.startswith("=== WAA run start"):
+        if msg.startswith(("=== WWR run start", "=== WAA run start")):
             out.rounds += 1
     return out
 

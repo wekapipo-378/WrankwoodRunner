@@ -1,10 +1,10 @@
-"""WAA v2 一键打包：PyInstaller -> release/WAA-v<版本>/，再压同名 zip 并执行自检门禁。
+"""Wrankwood Runner 一键打包：PyInstaller -> release/WrankwoodRunner-v<版本>/，再压同名 zip 并执行自检门禁。
 
 为什么逻辑放在 Python 里：.bat 在中文 Windows 上按 OEM 代码页解析，文件里任何
 UTF-8 中文都会让 cmd 拆错行。所以批处理脚本只做纯 ASCII 入口，真实构建逻辑放在这里。
 
 构建产物：
-  - WAA.exe（主服务，入口 waa/cli.py，内置 web/dist 静态前端、waa/templates、waa/resources）
+  - WrankwoodRunner.exe（主服务，入口 waa/cli.py，内置 web/dist 静态前端、waa/templates、waa/resources）
 
 缓存说明：
   - 头像模板缓存已改用 SHA-256 内容指纹校验（waa/resources/manager.py），
@@ -35,7 +35,7 @@ PKG = ROOT / "packaging"
 WEB_DIR = ROOT / "web"
 WEB_DIST = WEB_DIR / "dist"
 README = "使用说明.txt"
-TEMPLATE = ROOT / "axes" / "WAA_标准模板.xlsx"
+TEMPLATE = ROOT / "axes" / "WWR_标准模板.xlsx"
 
 HIDDEN_IMPORTS: tuple[str, ...] = (
     "fastapi",
@@ -94,7 +94,7 @@ def ensure_web_dist(build_web: bool) -> bool:
         run([npm, "run", "build"], cwd=WEB_DIR)
     if index_html.exists():
         return True
-    log("[警告] 未检测到 web/dist/index.html，WAA.exe 启动后首页将显示构建提示页。")
+    log("[警告] 未检测到 web/dist/index.html，WrankwoodRunner.exe 启动后首页将显示构建提示页。")
     log("       建议先执行 `cd web && npm install && npm run build` 或附加 `--build-web` 参数。")
     return False
 
@@ -103,7 +103,7 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
     """构建到 build/dist_<stamp>，不碰已有产物。"""
     out = BUILD / f"dist_{stamp}"
 
-    log("[1/3] 构建 WAA.exe（WAA v2 本地服务主程序）")
+    log("[1/3] 构建 WrankwoodRunner.exe（本地服务主程序）")
     main_cmd: list[object] = [
         PY,
         "-m",
@@ -112,7 +112,7 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
         "--onedir",
         "--console",
         "--name",
-        "WAA",
+        "WrankwoodRunner",
         "--distpath",
         out,
         "--workpath",
@@ -157,9 +157,9 @@ def copy_card_caches(app: Path) -> None:
 
 def assemble(out: Path, with_resources: bool, app: Path) -> None:
     log(f"[2/3] 组装到 release/{app.name}")
-    src_app = out / "WAA"
-    if not (src_app / "WAA.exe").exists():
-        raise SystemExit(f"构建产物缺失：{src_app / 'WAA.exe'}")
+    src_app = out / "WrankwoodRunner"
+    if not (src_app / "WrankwoodRunner.exe").exists():
+        raise SystemExit(f"构建产物缺失：{src_app / 'WrankwoodRunner.exe'}")
 
     shutil.copytree(src_app, app, dirs_exist_ok=True)
 
@@ -204,10 +204,10 @@ def make_zip(app: Path) -> Path:
 
 def selftest(app: Path) -> int:
     log("")
-    log(f"自检门禁：release/{app.name}/WAA.exe --selftest")
+    log(f"自检门禁：release/{app.name}/WrankwoodRunner.exe --selftest")
     try:
         return subprocess.run(
-            [str(app / "WAA.exe"), "--selftest"],
+            [str(app / "WrankwoodRunner.exe"), "--selftest"],
             cwd=str(app),
         ).returncode
     except Exception as exc:
@@ -216,7 +216,7 @@ def selftest(app: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="WAA v2 Release 打包工具")
+    ap = argparse.ArgumentParser(description="Wrankwood Runner Release 打包工具")
     ap.add_argument(
         "--with-resources",
         action="store_true",
@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     include_web_dist = ensure_web_dist(args.build_web)
 
     version = app_version()
-    app = DIST / f"WAA-v{version}"
+    app = DIST / f"WrankwoodRunner-v{version}"
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = build(stamp, include_web_dist=include_web_dist)
     assemble(out, args.with_resources, app)
@@ -246,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     size_mb = sum(f.stat().st_size for f in app.rglob("*") if f.is_file()) // 1048576
     log("")
     log(f"完成：release/{app.name}/  （{size_mb} MB，构建目录 build/dist_{stamp}）")
-    log(f"  启动：双击 release/{app.name}/WAA.exe（将启动本地 WebUI 服务并自动打开浏览器）")
+    log(f"  启动：双击 release/{app.name}/WrankwoodRunner.exe（将启动本地 WebUI 服务并自动打开浏览器）")
 
     zip_path = make_zip(app)
     log(f"  发布包：release/{zip_path.name}（{zip_path.stat().st_size // 1048576} MB）")

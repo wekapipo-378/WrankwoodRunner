@@ -285,7 +285,7 @@ onMounted(() => {
     <!-- Legacy Excel Import & Report Export -->
     <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#e2eae7]">
       <div class="text-[12.5px] text-[#8ba09b]">
-        兼容旧版 WAA Excel 模板导入，及本次运行结果战报导出
+        兼容旧版 Excel 模板导入，及本次运行结果战报导出
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <input

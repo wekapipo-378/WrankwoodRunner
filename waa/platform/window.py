@@ -44,6 +44,7 @@ _EXCLUDED_WINDOW_CLASSES: frozenset[str] = frozenset(
 )
 
 _EXCLUDED_TITLE_SUBSTRINGS: tuple[str, ...] = (
+    "wrankwood",
     "waa",
     "powershell",
     "cmd.exe",

@@ -363,7 +363,7 @@ onBeforeUnmount(() => {
               <span v-else-if="testing" class="text-[12px] text-[#8ba09b]">检测中...</span>
             </div>
             <div class="text-[12px] text-[#8ba09b] mt-0.5 font-mono">
-              WAA {{ health?.version || '--' }} · {{ health?.admin ? '管理员权限' : '普通权限' }}
+              WWR {{ health?.version || '--' }} · {{ health?.admin ? '管理员权限' : '普通权限' }}
             </div>
           </div>
 

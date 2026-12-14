@@ -1928,9 +1928,9 @@ def test_run_worker_waits_for_entry_pause_and_writes_session_log(
         logs = list(log_dir.glob("run_*.log"))
         assert len(logs) == 1
         text = logs[0].read_text(encoding="utf-8")
-        assert "WAA run start" in text
+        assert "WWR run start" in text
         assert "version=" in text
-        assert "WAA run end" in text
+        assert "WWR run end" in text
         assert "phase=" in text
     finally:
         rt.shutdown()

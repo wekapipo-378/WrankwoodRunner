@@ -1,4 +1,4 @@
-# CLAUDE.md — 蓝卡坞方舟助手 WAA v2
+# CLAUDE.md — Wrankwood Runner（WWR）
 
 明日方舟 PC 端帧级轴编辑 + 实时观测 + 自动执行器（FastAPI + Vue 网页）。
 不读内存、不改游戏文件，只靠抓屏 + 识别 + 模拟输入。
@@ -15,13 +15,13 @@
 ## 你看不到游戏
 
 凡是涉及识别、点击、暂停 / 过帧时序的改动，**离线测试通过 ≠ 实机正确**。
-改完告诉用户：重启 `start_waa.bat` 实机跑一次，再去看 `out/logs/`、`out/runs/`。
+改完告诉用户：重启 `start_wwr.bat` 实机跑一次，再去看 `out/logs/`、`out/runs/`。
 
 ## 环境和命令
 
 - Windows 10/11，Python 3.12+，只用 `.venv\Scripts\python.exe`。
 - 游戏 UI 缩放 100%。打轴支持 16:9、16:10；自动重开先只做无边框全屏 1920×1080。
-- 启动必须管理员，否则点了没反应。`start_waa.bat` 会自己提权，网页 `http://127.0.0.1:8765`。
+- 启动必须管理员，否则点了没反应。`start_wwr.bat` 会自己提权，网页 `http://127.0.0.1:8765`。
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q

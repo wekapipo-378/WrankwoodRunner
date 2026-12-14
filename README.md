@@ -1,4 +1,4 @@
-# 蓝卡坞方舟助手 WAA v2
+# Wrankwood Runner（WWR）
 
 明日方舟 PC 端帧级轴编辑、实时观测与自动执行器（纯视觉与输入，不读内存、不改游戏文件）。
 
@@ -7,7 +7,7 @@ v2 完成「存核脱壳」重构：**彻底剥离 Excel COM 运行时**，改�
 ## 核心特性
 
 - **JSON 单一数据源 + 本地 WebUI**：浏览器内直接编辑轴表、点击 Canvas 2D 交互地图填坐标、实时查看血量/费用/帧号与事件日志流。
-- **零 Office 依赖 + 兼容老模板 & AI 转轴**：运行时无需安装 Microsoft Excel；支持导入 WAA 老 `.xlsx` 模板与导出战报，并提供「一键复制 AI 转轴 Prompt + 粘贴 JSON 字段级校验导入」。
+- **零 Office 依赖 + 兼容老模板 & AI 转轴**：运行时无需安装 Microsoft Excel；支持导入老 `.xlsx` 模板与导出战报，并提供「一键复制 AI 转轴 Prompt + 粘贴 JSON 字段级校验导入」。
 - **两级通道唯一抓屏总线（`CaptureBus`）**：进程内唯一 WGC 实例，通道 A 仅切 `<40KB` 极小 ROI 队列喂时钟，通道 B 发布强制只读 `latest()` 全帧。
 - **可切换帧时钟**：支持「费用条表（`cost_bar`）」「暂停键秒表（`logic_icon`，1X 等效逻辑秒积分）」「主备混合表（`hybrid`，费用条为主持续校准、失明/0 回费时秒表补盲）」。
 - **内置安全条件求值（`when`）**：微秒级 AST 白名单求值，支持 Pre-select（如 `cost >= 15 and prev_ok`）与 Unit-panel（如 `hp_cur < 100`，选人后同步左侧面板 OCR 求值）。
@@ -16,7 +16,7 @@ v2 完成「存核脱壳」重构：**彻底剥离 Excel COM 运行时**，改�
 
 ## 环境与快速启动
 
-- Windows 10 / 11，Python 3.12+，Node.js 20+（仅前端构建需要；打包成 `WAA.exe` 后终端用户零 Node.js 依赖）
+- Windows 10 / 11，Python 3.12+，Node.js 20+（仅前端构建需要；打包成 `WrankwoodRunner.exe` 后终端用户零 Node.js 依赖）
 - 游戏窗口：16:9 或 16:10（UI 缩放 100%）
 
 ### 1. 安装后端依赖
@@ -35,11 +35,11 @@ npm run build
 cd ..
 ```
 
-### 3. 启动 WAA
+### 3. 启动 WWR
 
 ```powershell
 # 启动（自动提权、降权拉起浏览器访问 http://127.0.0.1:8765）
-.\start_waa.bat
+.\start_wwr.bat
 
 # 开发/离线编辑模式（不提权、不开悬浮窗）
 .venv\Scripts\python.exe -m waa.cli --no-admin --no-frame-window
@@ -67,7 +67,7 @@ cd web
 npm run typecheck
 npm run build
 
-# 打包发布（产物在 release/WAA-v<version>/）
+# 打包发布（产物在 release/WrankwoodRunner-v<version>/）
 .\build_exe.bat --build-web
 ```
 

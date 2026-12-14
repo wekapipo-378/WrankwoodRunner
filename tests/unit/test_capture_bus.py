@@ -283,4 +283,7 @@ class TestSingleInstanceMutexAndWindowFilters:
         assert window_mod._is_excluded_window("Arknights", "UnityWndClass") is False
         assert window_mod._is_excluded_window("明日方舟 - Google Chrome", "Chrome_WidgetWin_1") is True
         assert window_mod._is_excluded_window("WAA 明日方舟控制台", "ConsoleWindowClass") is True
+        # 自己的网页标题里有「明日方舟」，别的浏览器打开也不能被当成游戏
+        title = "Wrankwood Runner — 明日方舟轴工具"
+        assert window_mod._is_excluded_window(title, "SomeOtherBrowser") is True
         assert window_mod._is_excluded_window("腾讯会议 - 明日方舟讨论", "TXGuiFoundation") is True

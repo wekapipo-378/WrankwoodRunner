@@ -1,4 +1,4 @@
-"""Unified CLI entry point for WAA v2 local server, browser launch, and floating HUD."""
+"""Unified CLI entry point for WWR local server, browser launch, and floating HUD."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ logger = logging.getLogger("waa.cli")
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="waa",
-        description="WAA v2 (WrankwoodAssistantArknights) — 本地帧级轴编辑、实时观测与自动执行服务",
+        description="Wrankwood Runner (WWR) — 本地帧级轴编辑、实时观测与自动执行服务",
     )
     parser.add_argument("--host", default="127.0.0.1", help="监听主机地址（默认 127.0.0.1）")
     parser.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
@@ -82,7 +82,7 @@ def _run_selftest_cli() -> int:
                 pass
 
     checks = report.get("checks") or []
-    print(f"WAA v{waa.__version__} 环境自检报告", flush=True)
+    print(f"WWR v{waa.__version__} 环境自检报告", flush=True)
     print("-" * 56, flush=True)
     for item in checks:
         status = "PASS" if item.get("ok") else "FAIL"
@@ -103,7 +103,7 @@ def _build_relaunch_args(raw_argv: Sequence[str] | None) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run WAA v2 CLI server."""
+    """Run WWR CLI server."""
     # 1. Process-wide single DPI initialization before any Win32/WGC queries.
     ensure_dpi_awareness()
 
@@ -122,7 +122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # 4. Single-instance guard (prevents WGC / hotkey collisions on double-launch).
     mutex = SingleInstanceMutex(retries=2, retry_delay_s=0.2)
     if not mutex.acquire():
-        logger.info("检测到 WAA 实例已在运行，正在唤醒已有 WebUI：%s", base_url)
+        logger.info("检测到 WWR 实例已在运行，正在唤醒已有 WebUI：%s", base_url)
         if not args.no_browser:
             open_url_deelevated(base_url)
         return 0
@@ -137,13 +137,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
             logger.warning("UAC 提权被取消或失败，将以普通权限继续运行（触控注入可能受限）。")
             if not mutex.acquire():
-                logger.info("已有 WAA 实例接管，正在打开 WebUI：%s", base_url)
+                logger.info("已有 WWR 实例接管，正在打开 WebUI：%s", base_url)
                 if not args.no_browser:
                     open_url_deelevated(base_url)
                 return 0
 
         logger.info(
-            "启动 WAA v%s（%s）— %s（管理员=%s）",
+            "启动 WWR v%s（%s）— %s（管理员=%s）",
             waa.__version__,
             getattr(waa, "VERSION_CHANNEL", "v2"),
             base_url,
@@ -184,7 +184,7 @@ if __name__ == "__main__":
         traceback.print_exc()
         if sys.stdin is not None and sys.stdin.isatty():
             try:
-                input("\nWAA 启动异常，按回车键退出...")
+                input("\nWWR 启动异常，按回车键退出...")
             except EOFError:
                 pass
         raise SystemExit(1)

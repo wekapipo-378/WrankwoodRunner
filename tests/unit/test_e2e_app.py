@@ -74,7 +74,7 @@ def test_real_runtime_full_http_and_ws_flow(tmp_path):
         assert r_bad.json()["detail"]["issues"]
 
         # 5. Import real shipped WAA standard template .xlsx
-        tpl_path = os.path.join(app_root(), "waa", "templates", "WAA_标准模板.xlsx")
+        tpl_path = os.path.join(app_root(), "waa", "templates", "WWR_标准模板.xlsx")
         assert os.path.isfile(tpl_path)
         r_xlsx = client.post("/api/axes/import-xlsx", json={"path": tpl_path})
         assert r_xlsx.status_code == 200

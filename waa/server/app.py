@@ -35,7 +35,7 @@ _MISSING_FRONTEND_HTML = """<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>WAA v2 — 前端尚未构建</title>
+  <title>WWR — 前端尚未构建</title>
   <style>
     body {
       margin: 0; font-family: "Microsoft YaHei", system-ui, sans-serif;
@@ -60,7 +60,7 @@ _MISSING_FRONTEND_HTML = """<!doctype html>
 </head>
 <body>
   <div class="card">
-    <h1>WAA v2 后端已就绪，但前端静态产物尚未构建</h1>
+    <h1>WWR 后端已就绪，但前端静态产物尚未构建</h1>
     <p>未检测到 <code>web/dist/index.html</code>。请在项目根目录执行以下命令构建前端：</p>
     <pre>cd web
 npm install
@@ -266,7 +266,7 @@ def create_app(
                     logger.exception("Error while shutting down WaaRuntime")
 
     app = FastAPI(
-        title="WAA v2 Local Server",
+        title="Wrankwood Runner Local Server",
         version=waa.__version__,
         lifespan=lifespan,
     )
