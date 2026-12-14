@@ -72,6 +72,7 @@ from .nav_config import (
     NavConfig,
     NavConfigError,
     check_auto_restart,
+    load_levels,
     parse_nav_config,
     read_nav_config,
     write_nav_config,
@@ -86,7 +87,7 @@ from .nav_loop import (
     capture_problem,
     start_from_squad,
 )
-from .nav_policy import Target
+from .nav_policy import Target, TargetError, resolve_target
 from .primitives import ActionPrimitives
 from .recorder import AxisRecorder
 from .scheduler import AxisScheduler
@@ -680,7 +681,17 @@ class WaaRuntime:
             bus = self._clock_pump.capture_bus
             if bus is None:
                 raise RuntimeError("未检测到游戏窗口，无法启动自动执行")
-            doc, projector, hwnd = self._doc, self._current_projector, self._clock_pump.hwnd
+            doc, hwnd = self._doc, self._clock_pump.hwnd
+
+        # 不要沿用 _current_projector：资源重克隆（_on_resource_cache_clear）会把它
+        # 置 None 但 _doc 仍在，直接沿用会带着 None 开跑，每个部署都报
+        # "missing unit or tile projection"。这里每次都按当前关卡代号重新解析。
+        projector = self._resolve_projector(doc.meta.stage_code)
+        if projector is None:
+            raise RuntimeError(
+                "无法解析关卡地图 %r：本地 levels.json 未就绪或缺失，"
+                "请先更新游戏资源后再开始" % doc.meta.stage_code
+            )
 
         nav = None
         checked = self._check_nav_dev(doc, hwnd)
@@ -1043,7 +1054,7 @@ class WaaRuntime:
                 if not self._start_from_squad(scheduler, doc, nav):
                     return
             elif start_frame is None and not self._state_store.clock().in_battle:
-                if not self._enter_battle_from_squad(scheduler, primitives):
+                if not self._enter_battle_manual(scheduler, primitives, doc):
                     return
             if scheduler.stop_event.is_set():
                 return
@@ -1536,6 +1547,132 @@ class WaaRuntime:
         )
         return False
 
+    def _enter_battle_manual(
+        self,
+        scheduler: AxisScheduler,
+        primitives: ActionPrimitives,
+        doc: AxisDocument,
+    ) -> bool:
+        """手动「开始运行」的一键进关：地图/详情页先导航到演习编队，再点开始行动进图。
+
+        只有地图、详情页才走导航（NavDetector 认画面 + 1920x1080 坐标）；编队界面、
+        战斗中、认不出画面、关卡代号解析不出来，都退回老的 ``_enter_battle_from_squad``
+        （OCR 开始行动按钮，不挑分辨率），保持原有行为。
+        """
+        pump = self._clock_pump
+        bus = pump.capture_bus
+        hwnd = pump.hwnd
+
+        pkt = bus.latest() if bus is not None else None
+        if pkt is None or pkt.bgr is None:
+            return self._enter_battle_from_squad(scheduler, primitives)
+
+        detector = NavDetector()
+        try:
+            page = detector.detect(pkt.bgr)
+        except Exception:
+            page = None
+        if page is None or page.kind not in ("map", "detail"):
+            return self._enter_battle_from_squad(scheduler, primitives)
+
+        try:
+            target = resolve_target(load_levels(self._levels_path), doc.meta.stage_code)
+        except TargetError as exc:
+            logger.info("一键进关：%s，退回编队界面直接进", exc)
+            return self._enter_battle_from_squad(scheduler, primitives)
+
+        hands = WinHands(
+            hwnd,
+            scheduler.stop_event,
+            stop_text="已停止",
+            click=self._input.mouse_click,  # 过 F8 闸门
+            move=self._input.set_cursor,
+        )
+
+        def look() -> Any:
+            p = bus.latest() if bus is not None else None
+            return None if p is None or p.bgr is None else detector.detect(p.bgr)
+
+        def capture() -> str | None:
+            return "没有抓屏" if bus is None else capture_problem(bus)
+
+        def focus() -> str | None:
+            if is_foreground(hwnd):
+                return None
+            return None if focus_window(hwnd) else "切不到游戏窗口"
+
+        def arm() -> None:
+            prev = pump.arm_new_battle()
+            logger.info("编队界面进新的一把：帧号归零（归零前 %d）", prev)
+            self._state_store.set_deployed([])
+
+        def ep_state() -> str | None:
+            ep = pump.entry_pause
+            return None if ep is None else ep.state
+
+        def stopped() -> bool:
+            return scheduler.stop_event.is_set()
+
+        problem = focus()  # 网页点「开始运行」时前台是浏览器，先切到游戏
+        if problem is not None:
+            msg = f"一键进关失败：{problem}，没有点任何东西"
+            logger.error(msg)
+            self._state_store.set_error(msg)
+            self._state_store.set_phase("进图失败")
+            self._event_bus.publish("enter_battle_failed", reason="focus_failed", message=msg)
+            return False
+
+        self._state_store.set_phase("一键进关：先走到编队")
+        walked = run_flow(
+            ENTER,
+            entry_for(page)[0],
+            target,
+            hands,
+            look=look,
+            capture=capture,
+            stopped=stopped,
+            on_event=lambda name, data: logger.info("一键进关：%s %s", name, data),
+            sleep=hybrid_sleep,
+        )
+        if not walked.ok:
+            if scheduler.stop_event.is_set():
+                return False
+            msg = f"一键进关失败：{walked.message}"
+            logger.error(msg)
+            self._state_store.set_error(msg)
+            self._state_store.set_phase("进图失败")
+            self._event_bus.publish("enter_battle_failed", reason=walked.code, message=msg)
+            return False
+
+        self._state_store.set_phase("一键进关：编队点开始行动")
+        result = start_from_squad(
+            target,
+            hands,
+            focus=focus,
+            look=look,
+            capture=capture,
+            stopped=stopped,
+            entry_pause_wanted=doc.settings.entry_pause.enabled,
+            entry_pause_state=ep_state,
+            in_battle=lambda: self._state_store.clock().in_battle,
+            arm=arm,
+            start_state=lambda: pump.battle_start_state,
+            disarm=lambda: pump.set_entry_pause(None),
+            on_event=lambda name, data: logger.info("一键进关：%s %s", name, data),
+            sleep=hybrid_sleep,
+        )
+        if result.ok:
+            logger.info("一键进关：%s", result.message)
+            return True
+        if scheduler.stop_event.is_set():
+            return False
+        msg = f"一键进关失败：{result.message}"
+        logger.error(msg)
+        self._state_store.set_error(msg)
+        self._state_store.set_phase("进图失败")
+        self._event_bus.publish("enter_battle_failed", reason=result.code, message=msg)
+        return False
+
     def stop_run(self) -> None:
         with self._lock:
             scheduler, t, nav = self._scheduler, self._run_thread, self._nav_loop
@@ -1574,16 +1711,16 @@ class WaaRuntime:
     def toggle_manual_pause(self) -> bool:
         return self._set_manual_pause(None)
 
-    def _pause_game_in_observe_mode(self) -> None:
-        """Lightly tap pause during pure observation mode when F5 has pause_on_mark=True."""
+    def _pause_game_in_observe_mode(self) -> bool:
+        """没在跑轴时 F5 的暂停：按一次，看到游戏停住返回 True。"""
         hwnd = self._clock_pump.hwnd
         if hwnd > 0 and not is_foreground(hwnd):
             focus_window(hwnd)
         try:
             touch = self._ensure_touch()
         except Exception as exc:
-            logger.debug("Observe-mode F5 pause skipped (touch unavailable): %r", exc)
-            return
+            logger.warning("F5 没法暂停：触控不可用 %r", exc)
+            return False
         prim = ActionPrimitives(
             touch=touch,
             input_win32=self._input,
@@ -1595,29 +1732,35 @@ class WaaRuntime:
             step_method=self._step_method,
         )
         try:
-            prim._click_pause()
-            prim._wait_pause_state(False, 0.25)
+            return prim.pause_now()
         except Exception as exc:
-            logger.debug("Observe-mode F5 pause tap failed: %r", exc)
+            logger.warning("F5 按暂停失败：%r", exc)
+            return False
 
     def mark_current_frame(self) -> tuple[AxisAction, int]:
-        """F5: 先按「打轴时暂停」停住，再读帧记点——记的帧 = 游戏停住的那一帧。"""
+        """F5：开了「打轴时暂停」就当场停住游戏，等画面停稳再读帧——记的帧 = 停住的那一帧。"""
         with self._lock:
             if self._doc is None:
                 self._doc = AxisDocument(meta=AxisMeta(name="打轴记录"))
             doc, scheduler, running = self._doc, self._scheduler, self.is_running
 
-        # 先停再记（原来先记再停，Esc 有 65~80ms 延迟，停会落在记下的帧之后几帧）
         if doc.settings.pause_on_mark:
+            clk = self._state_store.clock()
+            hud = self._state_store.hud()
+            game_running = clk.running if clk.running is not None else hud.running
+            stopped = True
             if running and scheduler is not None:
-                if not scheduler.manual_pause_event.is_set():
-                    self.pause_run()
-            else:
-                clk = self._state_store.clock()
-                hud = self._state_store.hud()
-                game_running = clk.running if clk.running is not None else hud.running
-                if clk.in_battle and game_running is True:
-                    self._pause_game_in_observe_mode()
+                if clk.in_battle:
+                    stopped = scheduler.pause_now()  # 轴也一起停住
+                elif not scheduler.manual_pause_event.is_set():
+                    self.pause_run()  # 还没进战斗：不按键，只让轴等着
+            elif clk.in_battle and game_running is True:
+                stopped = self._pause_game_in_observe_mode()
+            if not stopped:
+                logger.warning("F5：按了暂停但没看到游戏停下，这次记的帧可能不准")
+            # 认出「已停」的那张图之后再等一张，帧号就不会再变了
+            seq = self._state_store.clock().pkt_seq
+            self._state_store.wait_clock_seq(seq + 1, timeout_s=0.06)
 
         frame = int(self._state_store.clock().frame)
         action = AxisAction(frame=frame, kind="noop", enabled=True, note="F5记帧")

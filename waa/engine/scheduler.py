@@ -319,6 +319,8 @@ class AxisScheduler:
         self._pause_watcher: threading.Thread | None = None
         self._watch_running_streak = 0
         self._watch_paused_streak = 0
+        # 监视线程认定的游戏状态（None = 还没看够）；只在它变了的时候才动作
+        self._watch_state: bool | None = None
         self._pause_action_resume_event = threading.Event()
         self._scope_units: tuple[str, ...] = tuple(doc.referenced_units())
         self._last_pause_trigger: int | None = None
@@ -391,13 +393,17 @@ class AxisScheduler:
     def _pause_watcher_loop(self) -> None:
         while self._running:
             try:
-                self._watch_once(self.primitives.is_running())
+                with self.primitives.pause_lock:  # 正在按暂停键时不看
+                    self._watch_once(self.primitives.is_running())
             except Exception:
                 pass
             time.sleep(0.05)
 
     def _watch_once(self, running: bool) -> None:
-        """镜像游戏状态到轴的暂停：连续 3 次同向才动作（图像识别滞后约 1 帧）。
+        """镜像游戏状态到轴的暂停：连续 3 次同向才算数（图像识别滞后约 1 帧）。
+
+        只在游戏状态**变了**的时候动作。刚点完暂停 / 继续，游戏要过几十毫秒才变，
+        这时看到的还是老样子，不能当成用户又反着按了一次。
 
         只在「战斗内且时钟已就绪」时镜像：地图页/编队页/进图淡入时 running 本来就是
         False，若在这里也当「外部暂停」，会把轴卡在「手动暂停」进不去战斗。
@@ -409,6 +415,7 @@ class AxisScheduler:
         if not getattr(snap, "in_battle", False) or not getattr(snap, "armed", False):
             self._watch_running_streak = 0
             self._watch_paused_streak = 0
+            self._watch_state = None
             return
         if running:
             self._watch_running_streak += 1
@@ -416,21 +423,51 @@ class AxisScheduler:
         else:
             self._watch_paused_streak += 1
             self._watch_running_streak = 0
-        if self.manual_pause_event.is_set() or self._manual_resume_wait:
-            if self._watch_running_streak >= 3:
+        if max(self._watch_running_streak, self._watch_paused_streak) < 3:
+            return
+        if running == self._watch_state:
+            return
+        if running:
+            if self.manual_pause_event.is_set() or self._manual_resume_wait:
                 self.resume_manual()
-        elif self._watch_paused_streak >= 3 and not self.primitives.paused:
+        elif not self.manual_pause_event.is_set() and not self.primitives.paused:
             self.pause_manual()
+        self._watch_state = running  # 放最后：上面两个会把它改成「点之前的状态」
+
+    def _watch_expect(self, state: bool) -> None:
+        """刚点了暂停 / 继续：从「点之前的状态」重新看起，等它真的变。"""
+        self._watch_state = state
+        self._watch_running_streak = 0
+        self._watch_paused_streak = 0
+
+    def pause_now(self) -> bool:
+        """F5：当场按暂停并让轴停住，不等调度器走到检查点；看到游戏停住返回 True。"""
+        if self.hwnd > 0 and not self._is_foreground(self.hwnd):
+            self._focus_window(self.hwnd)
+        with self.primitives.pause_lock:
+            if not self.manual_pause_event.is_set():
+                self.pause_manual()
+            return self.primitives.pause_now()
+
+    def _resume_game(self) -> None:
+        """让游戏继续跑；用户刚按了暂停就不放开。"""
+        with self.primitives.pause_lock:
+            if not self.manual_pause_event.is_set():
+                self.primitives.resume()
 
     def pause_manual(self) -> None:
-        self.manual_pause_event.set()
+        with self.primitives.pause_lock:
+            self._watch_expect(True)
+            self.manual_pause_event.set()
         self.state_store.set_manual_paused(True)
         self.event_bus.publish("manual_pause_requested")
 
     def resume_manual(self) -> None:
         if self._manual_resume_wait:
             self._pause_action_resume_event.set()
-        self.manual_pause_event.clear()
+        with self.primitives.pause_lock:
+            self._watch_expect(False)
+            self.manual_pause_event.clear()
         self.state_store.set_manual_paused(False)
         self.event_bus.publish("manual_resume_requested")
 
@@ -770,17 +807,17 @@ class AxisScheduler:
     # ---- Frame Wait & Bullet Step ----
     def _pause_at(self, target: int, lead: int) -> int:
         self._check_safety()
+        if self.manual_pause_event.is_set():
+            self._manual_hold()
+            self._check_safety()
+
         cur = self.current_frame()
         if self.primitives.is_paused() and cur + lead >= target:
             self._last_pause_trigger = cur
             self._last_pause_landing = cur
             return cur
 
-        if self.manual_pause_event.is_set():
-            self._manual_hold()
-            self._check_safety()
-
-        self.primitives.resume()
+        self._resume_game()
         timeout_s = max(10.0, max(0, target - self.current_frame()) / 30.0 * 2.0 + 5.0)
         deadline = time.perf_counter() + timeout_s
         while time.perf_counter() < deadline:
@@ -790,7 +827,13 @@ class AxisScheduler:
                 held = self._manual_hold()
                 self._check_safety()
                 deadline += held
-                self.primitives.resume()
+                cur = self.current_frame()
+                if self.primitives.is_paused() and cur + lead >= target:
+                    # 停的地方离目标已经很近：从这里往前步进，放开再停会冲过头
+                    self._last_pause_trigger = cur
+                    self._last_pause_landing = cur
+                    return cur
+                self._resume_game()
                 continue
             cur = self.current_frame()
             if cur + lead >= target:
@@ -1589,12 +1632,14 @@ class AxisScheduler:
 
         try:
             while True:
+                released = False  # 刚从手动暂停里出来，游戏还停着
                 while True:
                     self._check_safety()
                     self._check_abandon()  # 两个动作之间
                     if self.manual_pause_event.is_set():
                         self._manual_hold()
                         self._check_safety()
+                        released = True
 
                     cur = self.current_frame()
                     self.primitives.geometry(refresh=True)
@@ -1623,6 +1668,9 @@ class AxisScheduler:
                             wait_rate = False
 
                     if wait_rate:
+                        if released:  # 只剩等回费变化：没有动作会去放开游戏，这里放开
+                            self._resume_game()
+                            released = False
                         hybrid_sleep(0.01)
                         continue
 
@@ -1690,7 +1738,7 @@ class AxisScheduler:
                 else:
                     self.state_store.set_phase("轴完成")
                     self.event_bus.publish("run_finished", frame=self.current_frame())
-                    self.primitives.resume()
+                    self._resume_game()
                     if not stay_alive_on_complete:
                         break
 
@@ -1705,6 +1753,10 @@ class AxisScheduler:
                     if self.manual_pause_event.is_set():
                         self._manual_hold(phase="轴完成", resume_phase="轴完成")
                         self._check_safety()
+                        with self._doc_lock:
+                            more = self._has_active_work_locked()
+                        if not more:  # 有新加的动作就不放开，要在停住的这一帧执行
+                            self._resume_game()
                     with self._doc_lock:
                         if self._has_active_work_locked():
                             resumed_work = True

@@ -225,6 +225,8 @@ class ActionPrimitives:
         self.select_pause_mode: str = select_pause_mode
         self.speed_override: int | None = None
 
+        # 暂停键按一下停、再按一下走：F5 线程和调度器不能同时按，否则两下抵消
+        self.pause_lock = threading.RLock()
         self.paused: bool = True
         self._noted_state = ""
         self._paused_at: float = 0.0
@@ -499,82 +501,102 @@ class ActionPrimitives:
 
     def pause_immediate(self) -> bool:
         """Pause immediately while honoring ``PAUSE_TRUST_S`` to avoid visual-lag double toggle."""
-        if self.paused:
-            if (time.monotonic() - self._paused_at) < PAUSE_TRUST_S:
-                return True
-            running = self._read_running_stable()
-            if running is not True:
+        with self.pause_lock:
+            if self.paused:
+                if (time.monotonic() - self._paused_at) < PAUSE_TRUST_S:
+                    return True
+                running = self._read_running_stable()
+                if running is not True:
+                    self.mark_paused_trusted()
+                    return True
+            elif not self.is_running():
                 self.mark_paused_trusted()
                 return True
-        elif not self.is_running():
-            self.mark_paused_trusted()
-            return True
 
-        note_next_input("暂停")
-        self._click_pause()
-        if self._wait_pause_state(False, 0.2):
+            note_next_input("暂停")
+            self._click_pause()
+            if self._wait_pause_state(False, 0.2):
+                self.mark_paused_trusted()
+                return True
+            return self.pause(assume_running=True)
+
+    def pause_now(self, timeout_s: float = 0.6) -> bool:
+        """F5 用：游戏在跑就立刻按一次暂停，看到停住才返回 True；已经停着就不按。
+
+        只按这一次，不补按：补按会把刚停住的游戏又放开。
+        """
+        with self.pause_lock:
+            running = self._read_running()
+            if running is None:
+                return False
+            if running:
+                note_next_input("暂停")
+                self._click_pause()
+                if not self._wait_pause_state(False, timeout_s):
+                    return False
             self.mark_paused_trusted()
             return True
-        return self.pause(assume_running=True)
 
     def pause(self, *, assume_running: bool = False, retries: int = 4) -> bool:
         """Ensure battle is paused based on visual HUD state (with ``PAUSE_TRUST_S`` guard)."""
-        if (
-            not assume_running
-            and self.paused
-            and self._paused_at > 0.0
-            and (time.monotonic() - self._paused_at) < PAUSE_TRUST_S
-        ):
-            return True
-
-        for _ in range(max(1, int(retries))):
-            running = self._read_running()
-            if running is None:
-                hybrid_sleep(0.1)
-                continue
-            if not running:
-                self.mark_paused_trusted()
-                return True
-            note_next_input("暂停")
-            self._click_pause()
-            if self._wait_pause_state(False, 0.15):
-                self.mark_paused_trusted()
+        with self.pause_lock:
+            if (
+                not assume_running
+                and self.paused
+                and self._paused_at > 0.0
+                and (time.monotonic() - self._paused_at) < PAUSE_TRUST_S
+            ):
                 return True
 
-        if not self._advancing():
-            self.mark_paused_trusted()
-            return True
-        logger.warning("pause failed: battle still appears to be running")
-        return False
+            for _ in range(max(1, int(retries))):
+                running = self._read_running()
+                if running is None:
+                    hybrid_sleep(0.1)
+                    continue
+                if not running:
+                    self.mark_paused_trusted()
+                    return True
+                note_next_input("暂停")
+                self._click_pause()
+                if self._wait_pause_state(False, 0.15):
+                    self.mark_paused_trusted()
+                    return True
+
+            if not self._advancing():
+                self.mark_paused_trusted()
+                return True
+            logger.warning("pause failed: battle still appears to be running")
+            return False
 
     def resume(self, *, assume_paused: bool = False, retries: int = 4) -> bool:
         """Ensure battle is running based on visual HUD state; never clicks when HUD unreadable."""
-        _ = assume_paused
-        for _ in range(max(1, int(retries))):
-            running = self._read_running()
-            if running is None:
-                hybrid_sleep(0.1)
-                continue
-            if running:
-                self.paused = False
-                self._paused_at = 0.0
-                self._note_state("running")
-                return True
-            note_next_input("继续")
-            self._click_pause()
-            if self._wait_pause_state(True, 0.15):
-                self.paused = False
-                self._paused_at = 0.0
-                self._note_state("running")
-                return True
+        with self.pause_lock:
+            _ = assume_paused
+            for _ in range(max(1, int(retries))):
+                running = self._read_running()
+                if running is None:
+                    hybrid_sleep(0.1)
+                    continue
+                if running:
+                    self.paused = False
+                    self._paused_at = 0.0
+                    self._note_state("running")
+                    return True
+                note_next_input("继续")
+                self._click_pause()
+                if self._wait_pause_state(True, 0.15):
+                    self.paused = False
+                    self._paused_at = 0.0
+                    self._note_state("running")
+                    return True
 
-        if self._advancing():
-            self.paused = False
-            self._paused_at = 0.0
-            self._note_state("running")
-            return True
-        logger.warning("resume failed: battle still appears to be paused")
-        return False
+            if self._advancing():
+                self.paused = False
+                self._paused_at = 0.0
+                self._note_state("running")
+                return True
+            logger.warning("resume failed: battle still appears to be paused")
+            return False
 
     def _current_speed_m(self) -> float | None:
         hud = self.state_store.hud()
@@ -836,29 +858,30 @@ class ActionPrimitives:
             if require_bullet and self.bullet_state() is not True:
                 return self.current_frame() - before
 
-            note_next_input("步进：继续")
-            self._note_state("running")
-            self._step_tap("continue")
-            wait_deadline = time.perf_counter() + fallback
-            while time.perf_counter() < wait_deadline:
-                if self.current_frame() != before:
-                    break
-                remaining = wait_deadline - time.perf_counter()
-                hybrid_sleep(min(0.004, max(0.0, remaining)))
-
-            seq_before_settle = self.state_store.clock().pkt_seq
-            note_next_input("步进：暂停")
-            self._step_tap("pause")
-            self._note_state("paused")
-            hybrid_sleep(BULLET_PAUSE_SETTLE)
-            self.state_store.wait_clock_seq(seq_before_settle + 1, timeout_s=0.12)
-
-            if not self.is_paused():
-                p_deadline = time.perf_counter() + 0.1
-                while time.perf_counter() < p_deadline:
-                    if self.is_paused():
+            with self.pause_lock:  # 继续、暂停这一对中间不能插进 F5
+                note_next_input("步进：继续")
+                self._note_state("running")
+                self._step_tap("continue")
+                wait_deadline = time.perf_counter() + fallback
+                while time.perf_counter() < wait_deadline:
+                    if self.current_frame() != before:
                         break
-                    hybrid_sleep(0.01)
+                    remaining = wait_deadline - time.perf_counter()
+                    hybrid_sleep(min(0.004, max(0.0, remaining)))
+
+                seq_before_settle = self.state_store.clock().pkt_seq
+                note_next_input("步进：暂停")
+                self._step_tap("pause")
+                self._note_state("paused")
+                hybrid_sleep(BULLET_PAUSE_SETTLE)
+                self.state_store.wait_clock_seq(seq_before_settle + 1, timeout_s=0.12)
+
+                if not self.is_paused():
+                    p_deadline = time.perf_counter() + 0.1
+                    while time.perf_counter() < p_deadline:
+                        if self.is_paused():
+                            break
+                        hybrid_sleep(0.01)
 
             after = self.current_frame()
             delta = after - before
@@ -1098,34 +1121,35 @@ class ActionPrimitives:
 
         left = self.ui_top_to_screen(*PAUSE_LEFT_RATIO)
         right = self.ui_top_to_screen(*PAUSE_RIGHT_RATIO)
-        note_next_input("选中干员（进子弹时间）")
-        self._note_state("running")
-        self.touch.tap(*left)
-        self.touch.tap(*target)
+        with self.pause_lock:  # 继续、点干员、暂停中间不能插进 F5
+            note_next_input("选中干员（进子弹时间）")
+            self._note_state("running")
+            self.touch.tap(*left)
+            self.touch.tap(*target)
 
-        if mode == "hold":
-            self.touch.tap(*right)
-        elif mode == "tap":
-            self.touch.tap(*right)
-            hybrid_sleep(1.5 / 30.0)
-        elif mode == "center":
-            self._click_pause()
-            hybrid_sleep(0.05)
-        elif mode == "key_first":
-            hybrid_sleep(0.03)
-        elif mode == "settle":
-            hybrid_sleep(0.05)
-            self._click_pause()
-            hybrid_sleep(0.05)
-        elif mode == "esc":
-            self.input_win32.key_down(VK_ESCAPE)
-            hybrid_sleep(0.05)
-            self._esc_held = True
-        else:
-            raise ValueError(f"Unknown pause_mode: {mode!r}")
+            if mode == "hold":
+                self.touch.tap(*right)
+            elif mode == "tap":
+                self.touch.tap(*right)
+                hybrid_sleep(1.5 / 30.0)
+            elif mode == "center":
+                self._click_pause()
+                hybrid_sleep(0.05)
+            elif mode == "key_first":
+                hybrid_sleep(0.03)
+            elif mode == "settle":
+                hybrid_sleep(0.05)
+                self._click_pause()
+                hybrid_sleep(0.05)
+            elif mode == "esc":
+                self.input_win32.key_down(VK_ESCAPE)
+                hybrid_sleep(0.05)
+                self._esc_held = True
+            else:
+                raise ValueError(f"Unknown pause_mode: {mode!r}")
 
-        self._note_state("paused")  # 选完卡回到暂停
-        hybrid_sleep(CLICK_DELAY)
+            self._note_state("paused")  # 选完卡回到暂停
+            hybrid_sleep(CLICK_DELAY)
 
     def send_action_key(
         self,
