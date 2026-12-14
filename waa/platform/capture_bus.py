@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 # WGC timespan unit: 100 nanoseconds -> seconds
 TIMESPAN_UNIT_S = 1e-7
+# OpenCV 一次处理超过这么多像素就会分给多个核心
+CV_SINGLE_CORE_PIXELS = 1 << 16
 
 # 1920x1080 reference ROI boxes (x0, y0, x1, y1)
 PAUSE_ROI_REF: tuple[int, int, int, int] = (1770, 40, 1860, 120)
@@ -66,6 +68,22 @@ SPEED_WHITE_MIN = 245
 # Enforce Red Line 2: at most one active WindowsCapture session per window handle.
 _active_wgc_lock = threading.Lock()
 _active_wgc_hwnds: set[int] = set()
+
+
+def bgra_to_bgr(img: np.ndarray) -> np.ndarray:
+    """复制一份去掉透明度的画面。
+
+    numpy 跳着抄一张 1920x1080 要 8 毫秒；OpenCV 约 1 毫秒，但整张一起转会占用所有核心，
+    所以切成小条，让它只用 1 个核心。
+    """
+    h, w = img.shape[:2]
+    if img.shape[2] != 4:
+        return np.array(img[:, :, :3], order="C")
+    out = np.empty((h, w, 3), dtype=np.uint8)
+    rows = max(1, CV_SINGLE_CORE_PIXELS // max(1, w))
+    for y in range(0, h, rows):
+        cv2.cvtColor(img[y : y + rows], cv2.COLOR_BGRA2BGR, dst=out[y : y + rows])
+    return out
 
 
 def _to_gray(patch: np.ndarray) -> np.ndarray:
@@ -567,11 +585,11 @@ class CaptureBus:
         if x1 <= x0 or y1 <= y0:
             return
 
-        client_bgr = buf[y0:y1, x0:x1, :3]
-        actual_ch, actual_cw = int(client_bgr.shape[0]), int(client_bgr.shape[1])
+        client = buf[y0:y1, x0:x1]
+        actual_ch, actual_cw = int(client.shape[0]), int(client.shape[1])
 
         if self._detect_content_needed or self._content_rect is None:
-            self._content_rect = detect_content_rect(np.ascontiguousarray(client_bgr))
+            self._content_rect = detect_content_rect(bgra_to_bgr(client))
             self._detect_content_needed = False
 
         cx, cy, rw, rh = self._content_rect
@@ -580,7 +598,7 @@ class CaptureBus:
         rw = max(1, min(rw, actual_cw - cx))
         rh = max(1, min(rh, actual_ch - cy))
 
-        cropped = np.ascontiguousarray(client_bgr[cy : cy + rh, cx : cx + rw]).copy()
+        cropped = bgra_to_bgr(client[cy : cy + rh, cx : cx + rw])
         cropped.setflags(write=False)
 
         mono_s = time.perf_counter()
