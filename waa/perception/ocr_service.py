@@ -22,6 +22,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from collections.abc import Sequence
 from typing import Any
 
@@ -48,6 +49,14 @@ LEFT_PANEL_ROWS: tuple[tuple[str, float, float, float, float], ...] = (
     ("hp_value", 0.786, 0.865, 0.957, 0.976),
 )
 RIGHT_HUD_REF_BOX = (1536, 691, 1920, 886)  # 0.80..1.00 x, 0.64..0.82 y (bottom-anchored)
+# 右下角两行的位置（相对 crop_hud_right 出来的那张图，比例）：费用数字、剩余可放置角色。
+RIGHT_PANEL_ROWS: tuple[tuple[str, float, float, float, float], ...] = (
+    ("cost", 0.682, 0.241, 0.987, 0.600),
+    ("deploy_left", 0.180, 0.690, 1.000, 0.890),
+)
+# 费用：实机 116 张有费用的图把握最低 0.36（单个 0），没有费用的画面乱认出的数字最高 0.15
+COST_ROW_MIN_SCORE = 0.3
+_COST_ROW_RE = re.compile(r"[-−－–—]?[0-9Oo〇○]{1,3}")
 
 BG_CORR_THRESHOLD = 0.98
 BG_CORR_THUMB_WIDTH = 160
@@ -442,6 +451,45 @@ class OcrService:
             block=_num("block"),
         )
 
+    async def _rapid_rows(
+        self, crop: np.ndarray, rows: tuple[tuple[str, float, float, float, float], ...]
+    ) -> dict[str, tuple[str, float]]:
+        loop = asyncio.get_running_loop()
+        got = await loop.run_in_executor(None, self._rapid.recognize_rows, crop, list(rows))  # type: ignore[union-attr]
+        # NFKC：偶尔会认成全角的「２」「－」
+        return {
+            k: (re.sub(r"[〇○]", "0", unicodedata.normalize("NFKC", text)), score)
+            for k, (text, score) in got.items()
+        }
+
+    async def _left_lines_bg(self, crop: np.ndarray) -> list[str]:
+        """后台读左面板：有 RapidOCR 就只按固定位置读，不跑检测（一次一秒多，会挤掉读费用）。"""
+        if self._rapid is None or not self._rapid.available:
+            return await self._recognize_lines_async(crop)
+        rows = await self._rapid_rows(crop, LEFT_PANEL_ROWS)
+        # 血量放最前：解析时各行会连成一串，「阻挡0」后面紧跟「100/100」会读成 100
+        keys = sorted(rows, key=lambda k: k != "hp_value")
+        return [rows[k][0] for k in keys]
+
+    async def _right_lines(self, crop: np.ndarray | None, *, detect: bool) -> list[str]:
+        """读费用 / 可部署人数：先按固定位置；``detect`` 时费用没读出来再退回带检测的读法。"""
+        if crop is None:
+            return []
+        if self._rapid is None or not self._rapid.available:
+            return await self._recognize_lines_async(crop)
+        rows = await self._rapid_rows(crop, RIGHT_PANEL_ROWS)
+        text, score = rows.get("cost", ("", 0.0))
+        text = re.sub(r"\s+", "", text)
+        if score >= COST_ROW_MIN_SCORE and _COST_ROW_RE.fullmatch(text):
+            lines = [text]
+        elif detect:
+            lines = await self._recognize_lines_async(crop)
+        else:
+            lines = []
+        if "deploy_left" in rows:
+            lines.append(rows["deploy_left"][0])
+        return lines
+
     def _warm_rapid(self) -> None:
         rapid = self._rapid
         if rapid is None:
@@ -740,7 +788,7 @@ class OcrService:
                     ):
                         left_lines = list(self._bg_prev_left_lines)
                     else:
-                        left_lines = await self._recognize_lines_async(left_crop)
+                        left_lines = await self._left_lines_bg(left_crop)
                         self._bg_prev_left_thumb = left_thumb
                         self._bg_prev_left_lines = list(left_lines)
 
@@ -757,7 +805,7 @@ class OcrService:
                     ):
                         right_lines = list(self._bg_prev_right_lines)
                     else:
-                        right_lines = await self._recognize_lines_async(right_crop)
+                        right_lines = await self._right_lines(right_crop, detect=False)
                         self._bg_prev_right_thumb = right_thumb
                         self._bg_prev_right_lines = list(right_lines)
 
@@ -805,7 +853,7 @@ class OcrService:
                 if snap is not None:
                     return snap
             left_lines = await self._recognize_lines_async(left_crop) if left_crop is not None else []
-            right_lines = await self._recognize_lines_async(right_crop) if right_crop is not None else []
+            right_lines = await self._right_lines(right_crop, detect=True)
             with self._bg_lock:
                 self._seq += 1
                 seq = self._seq

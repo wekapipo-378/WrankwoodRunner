@@ -136,13 +136,13 @@ class RapidOcrEngine:
         if result is None:
             return []
         if self._api == "v3":
-            boxes = getattr(result, "boxes", None) or []
-            txts = getattr(result, "txts", None) or []
-            scores = getattr(result, "scores", None) or []
-            return [
-                (boxes[i], str(txts[i]), float(scores[i]))
-                for i in range(min(len(boxes), len(txts)))
-            ]
+            # boxes 是 numpy 数组，不能写 ``boxes or []``（会抛 ValueError）
+            boxes, txts, scores = (
+                getattr(result, name, None) for name in ("boxes", "txts", "scores")
+            )
+            if boxes is None or txts is None or scores is None:
+                return []
+            return [(b, str(t), float(s)) for b, t, s in zip(boxes, txts, scores, strict=False)]
         rows, _elapse = result if isinstance(result, tuple) else (result, None)
         items: list[tuple[Any, str, float]] = []
         for row in rows or []:

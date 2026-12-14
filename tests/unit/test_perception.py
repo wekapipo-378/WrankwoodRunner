@@ -634,7 +634,7 @@ class TestOcrParsing:
         flat_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
         flat_frame.setflags(write=False)
 
-        svc = OcrService()
+        svc = OcrService(backend="winrt")  # 桩替换的是带检测的通用读法
         calls: list[tuple[int, int]] = []
         side_state = {"left": ["凯尔希", "生命 1500/2500"], "right": ["24"]}
 
