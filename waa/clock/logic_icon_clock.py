@@ -40,6 +40,8 @@ _EPS = 1e-9
 LONG_GAP_S = 0.15
 SPLIT_MAX_GAP_S = 0.1
 AUTO_ARM_FILL_MAX_W = 60
+# 子弹时间里偶尔有 1~3 张画面认成「不是子弹时间」；连续超过这么多张才算真的退出
+BULLET_EXIT_CONFIRM = 3
 
 
 def effective_speed(speed_m: float, bullet: bool = False) -> float:
@@ -85,6 +87,7 @@ class LogicIconClock:
         self._armed = False
         self._count = 0
         self._acc_game_s = 0.0
+        self._held_game_s = 0.0
         self._last_ts: float | None = None
         self._last_synced_frame: int | None = None
 
@@ -92,6 +95,8 @@ class LogicIconClock:
         self._speed_m = SPEED_1X
         self._bullet = False
         self._eff_speed = SPEED_1X
+        self._raw_eff_speed = SPEED_1X
+        self._non_bullet_run: int | None = None  # 离开子弹时间后连续几张；None = 不在认定中
 
         self._frames = 0
         self._running_s = 0.0
@@ -212,6 +217,7 @@ class LogicIconClock:
         with self._cond:
             self._count = max(0, int(frame))
             self._acc_game_s = 0.0
+            self._held_game_s = 0.0
             self._armed = True
             self._last_ts = None
             self._last_synced_frame = None
@@ -244,6 +250,7 @@ class LogicIconClock:
         with self._cond:
             self._count = max(0, int(frame))
             self._acc_game_s = 0.0
+            self._held_game_s = 0.0
             self._armed = False
             self._last_ts = None
             self._last_synced_frame = None
@@ -275,6 +282,7 @@ class LogicIconClock:
         """Preserve frame count while resetting sub-frame remainder and time anchor."""
         with self._cond:
             self._acc_game_s = 0.0
+            self._held_game_s = 0.0
             self._last_ts = None
             self._last_synced_frame = None
             self._last_regressed = False
@@ -293,6 +301,7 @@ class LogicIconClock:
             if n > 0:
                 self._count += n
                 self._acc_game_s = 0.0
+                self._held_game_s = 0.0
                 self._last_synced_frame = None
                 self._snapshot = ClockSnapshot(
                     pkt_seq=self._snapshot.pkt_seq,
@@ -324,6 +333,7 @@ class LogicIconClock:
             self._count = target
             if reset_remainder or self._last_synced_frame != target:
                 self._acc_game_s = 0.0
+                self._held_game_s = 0.0
                 self._last_synced_frame = target
             elif self._acc_game_s >= TICK_S:
                 self._acc_game_s = max(0.0, TICK_S - 1e-6)
@@ -351,17 +361,35 @@ class LogicIconClock:
         return snap
 
     # ---- Integration internals ----
+    def _confirmed_speed_locked(self, raw_eff_speed: float, bullet: bool) -> float:
+        """刚从子弹时间变成别的速度时，先按子弹时间算，少算的记在 ``_held_game_s``。
+
+        连续超过 ``BULLET_EXIT_CONFIRM`` 张才认定退出并把少算的补上；中途又变回子弹时间 = 认错，丢掉。
+        """
+        if bullet:
+            self._non_bullet_run = 0
+            return raw_eff_speed
+        if self._non_bullet_run is None:
+            return raw_eff_speed
+        self._non_bullet_run += 1
+        if self._non_bullet_run <= BULLET_EXIT_CONFIRM:
+            return SPEED_BULLET
+        self._non_bullet_run = None
+        return raw_eff_speed
+
     def _add_state_time_locked(
         self,
         state: IconState,
         dt: float,
         eff_speed: float,
+        raw_eff_speed: float,
     ) -> None:
         if dt <= 0.0:
             return
         if state == IconState.RUNNING:
             game_dt = dt * eff_speed
             self._acc_game_s += game_dt
+            self._held_game_s += dt * (raw_eff_speed - eff_speed)
             self._running_s += dt
             self._game_time_s += game_dt
         elif state == IconState.PAUSED:
@@ -388,7 +416,7 @@ class LogicIconClock:
         state = _icon_state_from_hud(hud)
         speed_m = float(hud.speed_m)
         bullet = bool(hud.bullet)
-        cur_eff_speed = effective_speed(speed_m, bullet)
+        raw_eff_speed = effective_speed(speed_m, bullet)
 
         with self._cond:
             self._frames += 1
@@ -406,20 +434,25 @@ class LogicIconClock:
             if lc.should_arm_zero:
                 self._count = 0
                 self._acc_game_s = 0.0
+                self._held_game_s = 0.0
                 self._armed = False
                 self._last_synced_frame = None
                 self._last_ts = ts
             elif lc.should_resync:
                 self._acc_game_s = 0.0
+                self._held_game_s = 0.0
                 self._last_synced_frame = None
                 self._last_ts = ts
 
             prev_state = self._state
             prev_eff_speed = self._eff_speed
+            prev_raw_eff_speed = self._raw_eff_speed
+            cur_eff_speed = self._confirmed_speed_locked(raw_eff_speed, bullet)
             self._state = state
             self._speed_m = speed_m
             self._bullet = bullet
             self._eff_speed = cur_eff_speed
+            self._raw_eff_speed = raw_eff_speed
 
             if not lc.in_battle:
                 self._last_ts = ts
@@ -438,6 +471,7 @@ class LogicIconClock:
                     self._armed = True
                     self._count = 0
                     self._acc_game_s = 0.0
+                    self._held_game_s = 0.0
                     self._last_synced_frame = None
                 self._last_ts = ts
                 self._last_delta_s = 0.0
@@ -469,10 +503,18 @@ class LogicIconClock:
                     )
                     if do_split:
                         half = dt * 0.5
-                        self._add_state_time_locked(prev_state, half, prev_eff_speed)
-                        self._add_state_time_locked(state, half, cur_eff_speed)
+                        self._add_state_time_locked(
+                            prev_state, half, prev_eff_speed, prev_raw_eff_speed
+                        )
+                        self._add_state_time_locked(state, half, cur_eff_speed, raw_eff_speed)
                     else:
-                        self._add_state_time_locked(state, dt, cur_eff_speed)
+                        self._add_state_time_locked(state, dt, cur_eff_speed, raw_eff_speed)
+
+                    if bullet:
+                        self._held_game_s = 0.0  # 认错了，丢掉
+                    elif self._non_bullet_run is None:
+                        self._acc_game_s += self._held_game_s  # 真的退出了，补上
+                        self._held_game_s = 0.0
 
                     while self._acc_game_s + _EPS >= TICK_S:
                         self._count += 1

@@ -206,6 +206,25 @@ class HybridClock:
         logic_snap = self.logic_clock.on_tick(tick, hud)
 
         with self._cond:
+            # 失明后费用条重新锚定：只有相位是新的，整数帧号还停在失明前，
+            # 必须接着按键记帧的帧号数。锚定那张图可能不唯一（不算健康），所以在这里就接上。
+            if (
+                self._blind_outage
+                and cost_snap.in_battle
+                and self.cost_clock.reanchored_on_last_tick
+                and logic_snap.armed
+                and logic_snap.frame > cost_snap.frame
+            ):
+                cost_snap = self.cost_clock.rebase_frame(logic_snap.frame)
+            elif (
+                self._blind_outage
+                and not cost_snap.in_battle
+                and cost_snap.armed
+                and logic_snap.armed
+                and logic_snap.frame > cost_snap.frame
+            ):
+                # 失明着离开战斗（比如费用满着打完）：也不能跳回失明前的帧号
+                cost_snap = self.cost_clock.rebase_frame(logic_snap.frame)
             if not cost_snap.in_battle:
                 if not cost_snap.armed:
                     self._blind_outage = False
@@ -230,11 +249,9 @@ class HybridClock:
                     source="hybrid:cost_bar",
                 )
             elif self._is_cost_healthy(cost_snap):
-                # Recovering from a blind/0-rate outage where CostBarClock lost integer count:
-                # rebase its integer frame to LogicIconClock while preserving its locked phase.
+                # 0% 回费恢复时费用条时钟没有重新锚定，也要接上按键记帧的帧号
                 if (
-                    self._blind_outage
-                    and (self.cost_clock.reanchored_on_last_tick or self._zero_rate_outage)
+                    self._zero_rate_outage
                     and logic_snap.armed
                     and logic_snap.frame > cost_snap.frame
                 ):

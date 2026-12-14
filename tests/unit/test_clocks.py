@@ -227,9 +227,80 @@ def test_logic_icon_clock_bullet_to_2x_20_switches_no_phantom_jump():
             prev_frame = snap.frame
 
     expected = 218
-    assert max_single_step <= 2, f"Phantom jump detected: single tick advanced {max_single_step}"
+    # 退出子弹时间要连看 4 张才认定，第 4 张一次补上前 3 张少算的，所以单张最多 4 帧
+    assert max_single_step <= 4, f"Phantom jump detected: single tick advanced {max_single_step}"
     assert abs(clock.snapshot().frame - expected) <= 1
     assert clock.snapshot().frame == expected
+
+
+def _feed_logic(clock: LogicIconClock, states: list[tuple[bool, bool]]) -> list[int]:
+    """每张画面 1/60 秒，喂一串 (在跑, 子弹时间)，2 倍速；返回每张之后的帧号。"""
+    frames = []
+    for i, (running, bullet) in enumerate(states, start=1):
+        t = i / 60.0
+        hud = make_hud(i, t, running=running, speed_m=2.0, bullet=bullet)
+        frames.append(clock.on_tick(make_tick(i, t), hud).frame)
+    return frames
+
+
+@pytest.mark.parametrize("glitch", [1, 2, 3])
+def test_logic_icon_clock_ignores_short_bullet_misread(glitch: int):
+    """子弹时间里夹 1~3 张认成 2 倍速的画面：不能凭空多算帧（实机 20261213_223315 第 1878 帧）。"""
+    total = 61
+    clean = LogicIconClock(auto_arm_from_bar=False)
+    clean.arm(0)
+    want = _feed_logic(clean, [(True, True)] * total)
+
+    clock = LogicIconClock(auto_arm_from_bar=False)
+    clock.arm(0)
+    states = [(True, not 30 <= i < 30 + glitch) for i in range(total)]
+    assert _feed_logic(clock, states) == want
+
+
+def test_logic_icon_clock_real_bullet_exit_is_caught_up():
+    """真的退出子弹时间：最多晚 3 张画面认定，之后补齐，总帧数一帧不少、也不倒退。"""
+    clock = LogicIconClock(auto_arm_from_bar=False)
+    clock.arm(0)
+    # 第 1 张只定时间起点；50 张子弹时间 = 5 帧，20 张 2 倍速 = 20 帧
+    frames = _feed_logic(clock, [(True, True)] * 51 + [(True, False)] * 20)
+    assert frames == sorted(frames)
+    assert frames[50] == 5
+    assert frames[54] == 9  # 第 4 张起已经补齐
+    assert frames[-1] == 25
+
+
+def test_logic_icon_clock_bullet_exit_while_paused_has_no_lag():
+    """停着的时候退出子弹时间（实机几乎都是这样），再继续时立刻按 2 倍速算。"""
+    clock = LogicIconClock(auto_arm_from_bar=False)
+    clock.arm(0)
+    frames = _feed_logic(
+        clock, [(True, True)] * 11 + [(False, True)] * 5 + [(False, False)] * 5 + [(True, False)] * 6
+    )
+    before = frames[20]
+    assert [f - before for f in frames[21:]] in ([0, 1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6])
+
+
+def test_logic_icon_clock_exit_confirmed_on_the_pausing_image():
+    """认定退出的那一张正好也是停住的那一张：前面少算的照样补齐。"""
+    clock = LogicIconClock(auto_arm_from_bar=False)
+    clock.arm(0)
+    frames = _feed_logic(
+        clock, [(True, True)] * 11 + [(True, False)] * 3 + [(False, False)] * 3
+    )
+    # 1 帧子弹时间 + 3 帧 2 倍速 + 停住那张算一半
+    assert frames[-1] == 4
+    assert clock.accumulated_game_time_s == pytest.approx(0.5 / 30.0, abs=1e-6)
+
+
+def test_logic_icon_clock_calibration_drops_held_time():
+    """等着认定的那几张里帧号被费用条校准了，就不能再补一次。"""
+    clock = LogicIconClock(auto_arm_from_bar=False)
+    clock.arm(0)
+    _feed_logic(clock, [(True, True)] * 11 + [(True, False)] * 3)
+    clock.sync_to(100)
+    t = 15 / 60.0
+    hud = make_hud(15, t, running=True, speed_m=2.0, bullet=False)
+    assert clock.on_tick(make_tick(15, t), hud).frame == 101
 
 
 def test_logic_icon_clock_unarmed_gate_blocks_2s_running():

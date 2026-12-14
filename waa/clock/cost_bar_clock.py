@@ -57,6 +57,14 @@ def _full_bright(white: float | None) -> float:
     if white is None or white < ICON_WHITE_MIN:
         return FULL_BRIGHT
     return FULL_BRIGHT * min(255.0, float(white)) / 255.0
+# 费用满 99 时整条是均匀的灰（实测 146，图标白 255），中间盖着「MAX」三个白字。
+# 空条约 0.27 倍白、满条 1 倍白，灰条约 0.57 倍，三者分得开。
+MAX_SIDE_LEFT = (20, 76)  # 字左边那段灰（bar_strip 内的列）
+MAX_SIDE_RIGHT = (150, 191)  # 字右边那段灰
+MAX_TEXT = (97, 126)  # 「MAX」三个字
+MAX_SIDE_TOL = 8.0
+MAX_TEXT_GAP = 0.2  # 字的中位亮度至少比灰条亮这么多倍白
+MAX_GRAY_RANGE = (0.42, 0.75)  # 灰条是图标白的多少倍
 CAP_DARK = 5.0
 ADAPTIVE_MIN_GAP = 12.0
 ADAPTIVE_MIN_ROWS = 4
@@ -228,6 +236,25 @@ def bar_strip_has_detail(bar_strip: np.ndarray | None) -> bool:
     if body.size == 0:
         return False
     return float(body.max()) - float(body.min()) >= 5.0
+
+
+def is_cost_full_strip(bar_strip: np.ndarray | None, white: float | None = None) -> bool:
+    """费用满 99：整条均匀灰 + 中间「MAX」。这时费用条不动，宽度和条帽都不能拿来推帧号。"""
+    body = _extract_strip_body(bar_strip)
+    if body.shape[0] < 6 or body.shape[1] < STRIP_BAR_X1:
+        return False
+    cols = np.median(body, axis=0)
+    left, right = cols[slice(*MAX_SIDE_LEFT)], cols[slice(*MAX_SIDE_RIGHT)]
+    sides = np.concatenate([left, right])
+    if float(sides.max() - sides.min()) > MAX_SIDE_TOL:
+        return False  # 正常回费的条：左亮右暗
+    gray = float(np.median(sides))
+    known = white is not None and white >= ICON_WHITE_MIN
+    full = float(white) if known else 255.0  # type: ignore[arg-type]
+    if known and not MAX_GRAY_RANGE[0] <= gray / full <= MAX_GRAY_RANGE[1]:
+        return False
+    has_text = float(np.median(cols[slice(*MAX_TEXT)])) - gray >= MAX_TEXT_GAP * full
+    return has_text or known
 
 
 def looks_like_cost_bar_strip(bar_strip: np.ndarray | None, white: float | None = None) -> bool:
@@ -1060,6 +1087,7 @@ class CostBarClock:
         width, cap_bright, _cap_diff = measure_bar_strip(tick.bar_strip, icon_white)
         bar_visible = looks_like_cost_bar_strip(tick.bar_strip, icon_white)
         has_detail = bar_strip_has_detail(tick.bar_strip)
+        cost_full = is_cost_full_strip(tick.bar_strip, icon_white)
         neg_raw = (
             read_sign_roi(tick.sign_roi)
             if (self._neg_override is None and tick.sign_roi is not None)
@@ -1099,7 +1127,17 @@ class CostBarClock:
                 self._reanchored_on_last_tick = False
                 eff_warn = self._warn
             else:
-                if self._arm_pending:
+                if cost_full:
+                    # 条停住了：帧号冻住；等花掉费用、条重新走起来再锚定
+                    self._reset_pending_locked()
+                    self._need_anchor = True
+                    self._fail_streak = 0
+                    self._uncertainty = 0
+                    self._last_delta = 0
+                    self._last_update_t = ts
+                    self._reanchored_on_last_tick = False
+                    self._warn = "费用已满（MAX）：费用条停住，帧号暂时冻结"
+                elif self._arm_pending:
                     # Apply any carry-over rate events due at the starting frame before anchoring.
                     due_events.extend(self._apply_rate_events_locked())
                     if bar_visible:
