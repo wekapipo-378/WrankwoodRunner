@@ -324,7 +324,7 @@ class WaaRuntime:
                 mgr.register("F7", self._on_hotkey_f7)
             except Exception:
                 logger.debug("F7 登记失败（帧数浮窗开关）", exc_info=True)
-            f8 = mgr.register("F8", self._on_hotkey_f8)
+            f8 = mgr.register("F8", self._on_hotkey_f8, urgent=True)
             started = mgr.start()
             self._f8_ok = f8 is not None and bool(started.get(f8))
             if not self._f8_ok:

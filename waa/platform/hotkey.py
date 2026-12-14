@@ -180,6 +180,7 @@ class _HotkeyEntry:
     vk: int
     callback: Callable[[], None]
     active: bool = False
+    urgent: bool = False  # 急停：不排队，直接在消息循环里跑
 
 
 @dataclass
@@ -225,15 +226,18 @@ class GlobalHotkeyManager:
         callback: Callable[[], None],
         *,
         no_repeat: bool = True,
+        urgent: bool = False,
     ) -> int | None:
         """Register a hotkey string (e.g. ``'F5'``, ``'Ctrl+Shift+S'``).
 
         May be called either before ``start()`` or dynamically while running.
         Returns the integer hotkey ID if registered/queued, or ``None`` if immediate
         OS registration failed while the listener is running.
+
+        ``urgent=True`` 给急停用：不进回调队列，前一个按键还在忙也立刻执行。
         """
         modifiers, vk = parse_hotkey(spec, no_repeat=no_repeat)
-        return self.register_vk(modifiers, vk, callback, label=spec)
+        return self.register_vk(modifiers, vk, callback, label=spec, urgent=urgent)
 
     def __enter__(self) -> GlobalHotkeyManager:
         self.start()
@@ -254,6 +258,7 @@ class GlobalHotkeyManager:
         callback: Callable[[], None],
         *,
         label: str | None = None,
+        urgent: bool = False,
     ) -> int | None:
         """Register a hotkey by raw Win32 ``(modifiers, vk)``."""
         with self._lock:
@@ -266,6 +271,7 @@ class GlobalHotkeyManager:
                 vk=int(vk),
                 callback=callback,
                 active=False,
+                urgent=urgent,
             )
             self._entries[hotkey_id] = entry
             is_running = self._running
@@ -481,6 +487,7 @@ class GlobalHotkeyManager:
 
         回调里有「切前台 + 按暂停 + 等确认」这类几十上百毫秒的活；直接在这里跑，
         下一次按键要等它做完才被处理，手感就是「F5/F6 有延迟」。
+        急停（``urgent``）例外：排队就要等前一个回调做完，所以当场跑。
         """
         with self._lock:
             entry = self._entries.get(hotkey_id)
@@ -488,7 +495,7 @@ class GlobalHotkeyManager:
                 return
             worker = self._worker
             pending = self._pending_callbacks
-        if worker is None or pending is None:
+        if entry.urgent or worker is None or pending is None:
             self._run_callback(entry)
             return
         pending.put(entry)

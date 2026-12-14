@@ -135,7 +135,7 @@ class _FakeHotkeys:
         self.stopped = False
         _FakeHotkeys.last = self
 
-    def register(self, spec, callback):
+    def register(self, spec, callback, **_k):
         self.spec, self.callback = spec, callback
         return 1
 
