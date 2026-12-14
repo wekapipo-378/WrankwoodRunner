@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -592,24 +593,69 @@ class ResourceManager:
             "progress": progress,
         }
 
+    def _remove_tree(self, path: str, what: str) -> bool:
+        """删掉整个目录，返回删干净没有；删不掉只记一笔，不影响正在用的资源。"""
+
+        def _writable_then_retry(fn: Callable[..., object], p: str, _exc: BaseException) -> None:
+            os.chmod(p, stat.S_IWRITE)  # git 的对象文件是只读的，Windows 上要先改成可写
+            fn(p)
+
+        try:
+            shutil.rmtree(path, onexc=_writable_then_retry)
+        except OSError as exc:
+            logger.warning("%s删不掉：%s（%s）", what, path, exc)
+            return False
+        return True
+
+    def _drop_partial_clone(self, path: str) -> None:
+        """删掉没下完的临时目录（只删自己下载用的那个）。"""
+        if os.path.isdir(path):
+            self._remove_tree(path, "没下完的临时资源目录")
+
+    def _only_in_old(self, old: str) -> str | None:
+        """旧资源里第一个新资源没有的文件（相对路径）；都有就返回 None。读不全会抛 OSError。"""
+
+        def _fail(exc: OSError) -> None:
+            raise exc
+
+        for base, dirs, files in os.walk(old, onerror=_fail):
+            links = [d for d in dirs if os.path.islink(p := os.path.join(base, d)) or os.path.isjunction(p)]
+            for name in files + links:  # 目录链接不会走进去看，一律当成独有的
+                rel = os.path.relpath(os.path.join(base, name), old)
+                if name in links or not os.path.isfile(os.path.join(self.repo, rel)):
+                    return rel
+        return None
+
+    def _drop_old_if_covered(self, backup: str) -> None:
+        """换好新资源后清掉旧的（用户 2026-12-13 定）：旧文件新版都有才删，有独有的就整份留着。"""
+        try:
+            extra = self._only_in_old(backup)
+        except OSError as exc:
+            logger.warning("旧资源没法核对，先留着：%s（%s）", backup, exc)
+            return
+        if extra is not None:
+            logger.warning("旧资源里有新版没有的文件（如 %s），没有删，留在 %s", extra, backup)
+        elif self._remove_tree(backup, "旧资源"):
+            logger.info("旧资源的文件新版都有，已删掉旧的")
+
     def _clone_fresh(
         self,
         remote_url: str,
         on_progress: Callable[[dict[str, object]], None] | None = None,
     ) -> None:
+        """整份重新下载。先下到旁边的临时目录，下完才和旧的对调；中途失败旧资源原样不动。"""
         os.makedirs(os.path.dirname(self.repo), exist_ok=True)
         if os.path.isdir(self.repo) and not os.listdir(self.repo):
             os.rmdir(self.repo)
-        if os.path.exists(self.repo):
-            # 目录在但没有 .git：多半是上次克隆中断 / .git 被清掉的残留。
-            # 挪到一边重新克隆，别让更新永远卡在「目标目录已存在但不是 git 仓库」。
-            if os.path.isdir(self.repo) and not os.path.isdir(os.path.join(self.repo, ".git")):
-                backup = f"{self.repo}.bak-{int(time.time())}"
-                os.rename(self.repo, backup)
-                logger.warning("资源目录没有 .git（疑似克隆中断），已挪到 %s 重新克隆", backup)
-            else:
-                raise RuntimeError(f"目标目录已存在但不是 git 仓库: {self.repo}")
-        logger.info("Cloning %s into %s (shallow depth=1)...", remote_url, self.repo)
+        # 目录在但没有 .git：上次克隆中断，或者是只拷了文件过来的。允许重新下载，
+        # 别让更新永远卡在「目标目录已存在但不是 git 仓库」。
+        if os.path.exists(self.repo) and (
+            not os.path.isdir(self.repo) or os.path.isdir(os.path.join(self.repo, ".git"))
+        ):
+            raise RuntimeError(f"目标目录已存在但不是 git 仓库: {self.repo}")
+        partial = f"{self.repo}.downloading"
+        self._drop_partial_clone(partial)  # 上次下到一半被关掉留下的
+        logger.info("Cloning %s into %s (shallow depth=1)...", remote_url, partial)
         self._emit_progress(
             active=True,
             stage="cloning",
@@ -624,14 +670,38 @@ class ResourceManager:
             "--single-branch",
             "--progress",
             remote_url,
-            self.repo,
+            partial,
             cwd_repo=False,
             timeout=GIT_TIMEOUT_S * 2,
             on_progress=on_progress,
         )
         if rc != 0:
+            self._drop_partial_clone(partial)
             err = (stderr_text or stdout_text or "").strip()
             raise RuntimeError(f"git clone 失败: {err}")
+        if not os.path.isfile(os.path.join(partial, "levels.json")):
+            self._drop_partial_clone(partial)
+            raise RuntimeError("下载下来的资源不完整（缺 levels.json），继续用原来的")
+        self._swap_in(partial)
+
+    def _swap_in(self, partial: str) -> None:
+        """把下好的资源换到正式位置；换不成就把旧的放回去。"""
+        backup: str | None = None
+        try:
+            if os.path.exists(self.repo):
+                backup = f"{self.repo}.bak-{int(time.time())}"
+                os.rename(self.repo, backup)
+            os.rename(partial, self.repo)
+        except OSError as exc:
+            if backup is not None and os.path.isdir(backup) and not os.path.exists(self.repo):
+                try:
+                    os.rename(backup, self.repo)
+                except OSError:
+                    raise RuntimeError(f"资源目录没换成，旧资源在 {backup}，请手动改回原名") from exc
+            self._drop_partial_clone(partial)
+            raise RuntimeError(f"新资源下好了但换不上去，继续用原来的：{exc}") from exc
+        if backup is not None:
+            self._drop_old_if_covered(backup)
 
     def _get_origin_url(self) -> str | None:
         try:
