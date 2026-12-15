@@ -18,8 +18,8 @@ from tests.unit.test_clocks import (
     make_tick,
     simulate_fp24_frames,
 )
-from waa.clock import CostBarClock, HybridClock
-from waa.clock.cost_bar_clock import is_cost_full_strip
+from wwr.clock import CostBarClock, HybridClock
+from wwr.clock.cost_bar_clock import is_cost_full_strip
 
 # 实机 1920x1080 截图里条身 6 行的中位数，从 x=1800 起（MAX 那几个字和两边的光晕）
 _MAX_GLYPHS = [
@@ -168,7 +168,7 @@ def test_real_screenshots_tell_full_cost_from_normal_bar():
     """实机截图：只有 MAX 那张算费用满，空条 / 满条 / 选方向调暗的都不算。"""
     import cv2
 
-    from waa.platform.capture_bus import cost_icon_white
+    from wwr.platform.capture_bus import cost_icon_white
 
     folder = Path(__file__).resolve().parents[1] / "fixtures" / "cost_bar"
     strips = sorted(folder.glob("*_strip.png"))

@@ -1,7 +1,7 @@
 """实机探针：调试时点游戏、截图、连拍、认卡、读面板、开跑、回编队，一条命令一件事。
 
-游戏是管理员运行，普通程序点不动：点击走管理员点击助手（计划任务 ``\\WAA\\WAA_Click``，
-文件在 ``C:\\Tools\\WAA-admin``，可用环境变量 ``WAA_ADMIN_DIR`` 改）。每一下都先把游戏切到前台、
+游戏是管理员运行，普通程序点不动：点击走管理员点击助手（计划任务 ``\\WWR\\WWR_Click``，
+文件在 ``C:\\Tools\\WWR-admin``，可用环境变量 ``WWR_ADMIN_DIR`` 改）。每一下都先把游戏切到前台、
 确认落点在游戏窗口里才点，点完鼠标停到左下角。坐标是游戏画面坐标（1920x1080）。
 禁区（购买、源石、理智药、寻访、公开招募、账号）这里不判断，用的人自己守 docs/game_ui_guide.md。
 
@@ -15,12 +15,12 @@
     probe.py run 轴.json [秒]         网页接口加载轴、开跑，跑的时候保持游戏在前台，停下后打印结果
     probe.py stop                     网页接口停止运行（不碰游戏）
     probe.py back [关卡代号]          战斗 / 确认框 / 失败页 / 结算 / 地图 / 详情一步步点回蓝色演习编队
-    probe.py test 轴.json [--restart] 实机测一把（以后只用这条）：停跑 →（重启 WAA）→ 回 1-7 编队 → 开跑 →
+    probe.py test 轴.json [--restart] 实机测一把（以后只用这条）：停跑 →（重启 WWR）→ 回 1-7 编队 → 开跑 →
                                       跑完停下，打印每个动作结果 + 每一步耗时 + 晚帧和警告，20 行以内
 
 停在某一帧看画面：轴里只放一个 kind=pause 的动作、settings.end_pause=true，
 先把 out/nav_dev.json 的 auto_restart 改成 false（看完改回）。同一把接着跑：stop 再 run，帧号接着走。
-暂停中直接点场上干员打不开面板；要看面板，用 retreat + when "hp_cur < 0"（不成立）让 WAA 自己选中，同时 burst。
+暂停中直接点场上干员打不开面板；要看面板，用 retreat + when "hp_cur < 0"（不成立）让 WWR 自己选中，同时 burst。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ if str(ROOT) not in sys.path[:1]:
 from tools.nav_look import one_line  # noqa: E402
 from tools.nav_snap import grab_frame  # noqa: E402
 
-ADMIN_DIR = Path(os.environ.get("WAA_ADMIN_DIR", r"C:\Tools\WAA-admin"))
+ADMIN_DIR = Path(os.environ.get("WWR_ADMIN_DIR", r"C:\Tools\WWR-admin"))
 API = "http://127.0.0.1:8765"
 OUT = ROOT / "out" / "probe"
 PARK = (20, 1060)  # 点完鼠标停的位置（左下角，和打轴时一样）
@@ -232,7 +232,7 @@ def fit_lines(lines: list[str], limit: int) -> list[str]:
 
 
 def _window() -> int:
-    from waa.platform import ensure_dpi_awareness, find_game_window
+    from wwr.platform import ensure_dpi_awareness, find_game_window
 
     ensure_dpi_awareness()
     hwnd = find_game_window()
@@ -242,7 +242,7 @@ def _window() -> int:
 
 
 def _focus(hwnd: int) -> bool:
-    from waa.platform import focus_window, is_foreground
+    from wwr.platform import focus_window, is_foreground
 
     return is_foreground(hwnd) or bool(focus_window(hwnd))
 
@@ -252,7 +252,7 @@ def _screen_point(hwnd: int, point: Point) -> Point | None:
     import ctypes
     from ctypes import wintypes
 
-    from waa.platform import client_rect
+    from wwr.platform import client_rect
 
     x, y, w, h = client_rect(hwnd)
     if not (0 <= point[0] < w and 0 <= point[1] < h):
@@ -276,7 +276,7 @@ def _send(cmd: str, timeout_s: float = 5.0) -> str:
         if text.startswith(seq):
             return text[len(seq) :].strip()
         if not started and time.time() > deadline - timeout_s + 1.0:
-            subprocess.run(["schtasks", "/run", "/tn", r"\WAA\WAA_Click"], capture_output=True)
+            subprocess.run(["schtasks", "/run", "/tn", r"\WWR\WWR_Click"], capture_output=True)
             started = True
     return "超时：点击助手没回应"
 
@@ -303,7 +303,7 @@ def click(points: list[Point]) -> int:
 
 
 def _frame() -> np.ndarray:
-    from waa.platform import ensure_dpi_awareness
+    from wwr.platform import ensure_dpi_awareness
 
     ensure_dpi_awareness()
     frame = grab_frame()
@@ -348,7 +348,7 @@ def _read(path: str) -> np.ndarray:
 
 
 def cards(path: str, scope: list[str] | None) -> int:
-    from waa.perception.card_detector import CardDetector
+    from wwr.perception.card_detector import CardDetector
 
     for i, card in enumerate(CardDetector().identify_cards(_read(path), scope_units=scope)):
         bright = "亮" if card.get("available") else "灰"
@@ -359,7 +359,7 @@ def cards(path: str, scope: list[str] | None) -> int:
 
 
 def panel(paths: list[str]) -> int:
-    from waa.perception.ocr_service import OcrService, crop_hud_left, parse_hud_lines
+    from wwr.perception.ocr_service import OcrService, crop_hud_left, parse_hud_lines
 
     service = OcrService()
     try:
@@ -384,7 +384,7 @@ def _api(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str
     except urllib.error.HTTPError as exc:
         return {"error": exc.read().decode("utf-8", "replace")[:300]}
     except OSError as exc:
-        raise SystemExit(f"连不上 WAA（{API}）：{exc}") from exc
+        raise SystemExit(f"连不上 WWR（{API}）：{exc}") from exc
 
 
 def run(axis: str, max_s: float) -> int:
@@ -409,7 +409,7 @@ def _run_state(axis: str, max_s: float) -> dict[str, Any] | None:
     if not started.get("ok"):
         print(f"没开跑：{started}")
         return None
-    from waa.platform import is_foreground
+    from wwr.platform import is_foreground
 
     deadline = time.time() + max_s
     state: dict[str, Any] = {}
@@ -450,8 +450,8 @@ def _wait_page_change(look: Callable[[], Any], was: str, timeout_s: float) -> No
 
 def back(code: str, *, max_clicks: int = 8, timeout_s: float = 40.0) -> int:
     """同一种画面连续认出两次才点 1 下；点完等画面变；认不出就等，超时停。"""
-    from waa.perception import OcrService
-    from waa.perception.nav_detector import NavDetector
+    from wwr.perception import OcrService
+    from wwr.perception.nav_detector import NavDetector
 
     service = OcrService()
     detector = NavDetector()
@@ -497,13 +497,13 @@ def _alive() -> bool:
         return False
 
 
-def _restart_waa(timeout_s: float = 90.0) -> bool:
-    """计划任务停 WAA 再开（管理员），等 8765 先断开再起来。直接调 schtasks，不经 Git Bash。"""
-    subprocess.run(["schtasks", "/run", "/tn", r"\WAA\WAA_Stop"], capture_output=True, check=False)
+def _restart_wwr(timeout_s: float = 90.0) -> bool:
+    """计划任务停 WWR 再开（管理员），等 8765 先断开再起来。直接调 schtasks，不经 Git Bash。"""
+    subprocess.run(["schtasks", "/run", "/tn", r"\WWR\WWR_Stop"], capture_output=True, check=False)
     deadline = time.time() + 20
     while _alive() and time.time() < deadline:
         time.sleep(0.5)
-    subprocess.run(["schtasks", "/run", "/tn", r"\WAA\WAA_Start"], capture_output=True, check=False)
+    subprocess.run(["schtasks", "/run", "/tn", r"\WWR\WWR_Start"], capture_output=True, check=False)
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         if _alive():
@@ -531,16 +531,16 @@ def _summary_lines(run_dir: Path, since: float) -> list[str]:
 
 
 def real_test(axis: str, *, restart: bool, max_s: float = 150.0) -> int:
-    """实机测一把：停跑 →（重启 WAA）→ 回编队 → 开跑 → 每个动作结果 + 每一步耗时，20 行以内。"""
+    """实机测一把：停跑 →（重启 WWR）→ 回编队 → 开跑 → 每个动作结果 + 每一步耗时，20 行以内。"""
     import contextlib
     import io
 
     out: list[str] = []
     if restart:
-        if not _restart_waa():
-            print("WAA 重启后 90 秒网页没起来")
+        if not _restart_wwr():
+            print("WWR 重启后 90 秒网页没起来")
             return 1
-        out.append("已重启 WAA")
+        out.append("已重启 WWR")
     elif _alive():
         _api("POST", "/api/run/stop")
     buf = io.StringIO()

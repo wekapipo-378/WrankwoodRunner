@@ -1,4 +1,4 @@
-"""Unit tests for waa.platform.window and waa.platform.capture_bus."""
+"""Unit tests for wwr.platform.window and wwr.platform.capture_bus."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import cv2
 import numpy as np
 import pytest
 
-from waa.domain.geometry import ViewportGeometry
-from waa.platform import (
+from wwr.domain.geometry import ViewportGeometry
+from wwr.platform import (
     BAR_STRIP_ROI_REF,
     PAUSE_ROI_REF,
     SIGN_ROI_REF,
@@ -22,7 +22,7 @@ from waa.platform import (
     detect_content_rect,
     extract_roi_tick,
 )
-from waa.platform import window as window_mod
+from wwr.platform import window as window_mod
 
 
 class TestDetectContentRect:
@@ -215,10 +215,10 @@ class TestCaptureBusTwoTier:
         bgra = np.full((1200, 1920, 4), 120, dtype=np.uint8)
 
         with (
-            patch("waa.platform.capture_bus.client_offset", return_value=(0, 0)),
-            patch("waa.platform.capture_bus.client_rect", return_value=(0, 0, 1920, 1200)),
+            patch("wwr.platform.capture_bus.client_offset", return_value=(0, 0)),
+            patch("wwr.platform.capture_bus.client_rect", return_value=(0, 0, 1920, 1200)),
             patch(
-                "waa.platform.capture_bus.detect_content_rect",
+                "wwr.platform.capture_bus.detect_content_rect",
                 wraps=detect_content_rect,
             ) as spy_detect,
         ):
@@ -234,20 +234,20 @@ class TestCaptureBusTwoTier:
 
             # Buffer resize during battle DOES trigger re-detection.
             bgra_small = np.full((1080, 1920, 4), 120, dtype=np.uint8)
-            with patch("waa.platform.capture_bus.client_rect", return_value=(0, 0, 1920, 1080)):
+            with patch("wwr.platform.capture_bus.client_rect", return_value=(0, 0, 1920, 1080)):
                 bus._handle_wgc_frame(bgra_small, raw_timespan=200 * 10_000_000)
             assert spy_detect.call_count == 2
 
             # Leaving battle re-arms detection on next frame.
             bus.set_in_battle(False)
-            with patch("waa.platform.capture_bus.client_rect", return_value=(0, 0, 1920, 1080)):
+            with patch("wwr.platform.capture_bus.client_rect", return_value=(0, 0, 1920, 1080)):
                 bus._handle_wgc_frame(bgra_small, raw_timespan=201 * 10_000_000)
             assert spy_detect.call_count == 3
 
 
 class TestSingleInstanceMutexAndWindowFilters:
     def test_single_instance_mutex_exclusivity_and_reacquire(self) -> None:
-        mutex_name = f"Local\\WAA_V2_TEST_{uuid.uuid4().hex}"
+        mutex_name = f"Local\\WWR_V2_TEST_{uuid.uuid4().hex}"
         m1 = SingleInstanceMutex(mutex_name)
         m2 = SingleInstanceMutex(mutex_name)
 
@@ -282,7 +282,7 @@ class TestSingleInstanceMutexAndWindowFilters:
         assert window_mod._is_excluded_window("明日方舟", "UnityWndClass") is False
         assert window_mod._is_excluded_window("Arknights", "UnityWndClass") is False
         assert window_mod._is_excluded_window("明日方舟 - Google Chrome", "Chrome_WidgetWin_1") is True
-        assert window_mod._is_excluded_window("WAA 明日方舟控制台", "ConsoleWindowClass") is True
+        assert window_mod._is_excluded_window("WWR 明日方舟控制台", "ConsoleWindowClass") is True
         # 自己的网页标题里有「明日方舟」，别的浏览器打开也不能被当成游戏
         title = "Wrankwood Runner — 明日方舟轴工具"
         assert window_mod._is_excluded_window(title, "SomeOtherBrowser") is True

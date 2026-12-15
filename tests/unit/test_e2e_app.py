@@ -1,4 +1,4 @@
-"""End-to-end integration tests with REAL WaaRuntime + FastAPI + web/dist + architecture guardrails."""
+"""End-to-end integration tests with REAL WwrRuntime + FastAPI + web/dist + architecture guardrails."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ import os
 
 from fastapi.testclient import TestClient
 
-from waa.engine import WaaRuntime
-from waa.paths import app_root
-from waa.server import create_app
+from wwr.engine import WwrRuntime
+from wwr.paths import app_root
+from wwr.server import create_app
 
 
-def _make_runtime(tmp_path) -> WaaRuntime:
-    return WaaRuntime(
+def _make_runtime(tmp_path) -> WwrRuntime:
+    return WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -73,8 +73,8 @@ def test_real_runtime_full_http_and_ws_flow(tmp_path):
         assert r_bad.status_code == 422
         assert r_bad.json()["detail"]["issues"]
 
-        # 5. Import real shipped WAA standard template .xlsx
-        tpl_path = os.path.join(app_root(), "waa", "templates", "WWR_标准模板.xlsx")
+        # 5. Import real shipped WWR standard template .xlsx
+        tpl_path = os.path.join(app_root(), "wwr", "templates", "WWR_标准模板.xlsx")
         assert os.path.isfile(tpl_path)
         r_xlsx = client.post("/api/axes/import-xlsx", json={"path": tpl_path})
         assert r_xlsx.status_code == 200
@@ -95,9 +95,9 @@ def test_real_runtime_full_http_and_ws_flow(tmp_path):
 
 
 def test_architectural_red_lines():
-    """Enforce AGENTS.md architectural invariants across the entire waa/ package."""
-    root = os.path.join(app_root(), "waa")
-    assert not os.path.exists(os.path.join(root, "core")), "Legacy waa/core/ must be removed"
+    """Enforce AGENTS.md architectural invariants across the entire wwr/ package."""
+    root = os.path.join(app_root(), "wwr")
+    assert not os.path.exists(os.path.join(root, "core")), "Legacy wwr/core/ must be removed"
 
     layer_rank = {
         "domain": 0,
@@ -127,11 +127,11 @@ def test_architectural_red_lines():
                 if isinstance(node, ast.Import):
                     for alias in node.names:
                         assert not alias.name.startswith("win32com"), f"win32com forbidden: {rel}"
-                        assert not alias.name.startswith("waa.core"), f"waa.core forbidden: {rel}"
+                        assert not alias.name.startswith("wwr.core"), f"wwr.core forbidden: {rel}"
                 elif isinstance(node, ast.ImportFrom):
                     mod = node.module or ""
                     assert not mod.startswith("win32com"), f"win32com forbidden: {rel}"
-                    assert not mod.startswith("waa.core"), f"waa.core forbidden: {rel}"
+                    assert not mod.startswith("wwr.core"), f"wwr.core forbidden: {rel}"
                     # Red line 6: One-way layering
                     if pkg in layer_rank and node.level >= 2 and mod:
                         target_pkg = mod.split(".")[0]
@@ -139,7 +139,7 @@ def test_architectural_red_lines():
                             assert layer_rank[target_pkg] <= layer_rank[pkg], (
                                 f"Upward import violation: {rel} imports {mod}"
                             )
-                    if pkg in layer_rank and mod.startswith("waa."):
+                    if pkg in layer_rank and mod.startswith("wwr."):
                         target_pkg = mod.split(".")[1]
                         if target_pkg in layer_rank:
                             assert layer_rank[target_pkg] <= layer_rank[pkg], (

@@ -16,15 +16,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# 必须放在最前：借用别处的 Python 时，它可能装着另一份 waa，不能导到那一份去。
+# 必须放在最前：借用别处的 Python 时，它可能装着另一份 wwr，不能导到那一份去。
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path[:1]:
     sys.path.insert(0, str(ROOT))
 
 from tools.nav_snap import HOTKEY, OUT_DIR, SnapError, grab_frame, snap_once  # noqa: E402
-from waa.perception import OcrService  # noqa: E402
-from waa.perception.nav_detector import NavDetector, NavPage, OcrLines  # noqa: E402
-from waa.platform import GlobalHotkeyManager, ensure_dpi_awareness  # noqa: E402
+from wwr.perception import OcrService  # noqa: E402
+from wwr.perception.nav_detector import NavDetector, NavPage, OcrLines  # noqa: E402
+from wwr.platform import GlobalHotkeyManager, ensure_dpi_awareness  # noqa: E402
 
 LOOK_DIR = OUT_DIR / "look"
 

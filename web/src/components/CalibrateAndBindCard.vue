@@ -5,15 +5,15 @@ import {
   pushToast,
   refreshFullState,
   runStart,
-  useWaaStore,
-} from '../stores/waaStore'
+  useWwrStore,
+} from '../stores/wwrStore'
 import { clockModeLabel, frameToMmSsDec } from '../utils/format'
 
 const emit = defineEmits<{
   started: []
 }>()
 
-const { runtime, axis, referencedUnits } = useWaaStore()
+const { runtime, axis, referencedUnits } = useWwrStore()
 
 // ---- Calibration (Bidirectional Frame <-> Seconds, 30 fps = 1s) ----
 const FPS = 30

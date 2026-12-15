@@ -8,10 +8,10 @@ import {
   runTogglePause,
   setClockMode,
   toggleRecording,
-  useWaaStore,
-} from '../stores/waaStore'
+  useWwrStore,
+} from '../stores/wwrStore'
 import { CLOCK_MODE_OPTIONS, frameToTimecode } from '../utils/format'
-import type { ClockMode } from '../types/waa'
+import type { ClockMode } from '../types/wwr'
 
 defineProps<{
   showMap: boolean
@@ -21,7 +21,7 @@ const emit = defineEmits<{
   toggleMap: []
 }>()
 
-const { busy, runtime, axis } = useWaaStore()
+const { busy, runtime, axis } = useWwrStore()
 
 const timecode = computed(() => frameToTimecode(runtime.clock.frame))
 

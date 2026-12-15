@@ -1,4 +1,4 @@
-"""Unit tests for WAA v2 frame clocks, lifecycle tracker, and entry-pause state machine."""
+"""Unit tests for WWR v2 frame clocks, lifecycle tracker, and entry-pause state machine."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import time
 import numpy as np
 import pytest
 
-from waa.clock import (
+from wwr.clock import (
     BattleLifecycleTracker,
     CostBarClock,
     EntryPause,
@@ -20,10 +20,10 @@ from waa.clock import (
     is_game_start,
     measure_bar_strip,
 )
-from waa.clock.cost_model import EPS, SCALE, SPEED, measured_width, raw_width
-from waa.domain.axis import EntryPauseConfig, RateEvent
-from waa.domain.geometry import ViewportGeometry
-from waa.domain.state import HudSnapshot, RoiTick
+from wwr.clock.cost_model import EPS, SCALE, SPEED, measured_width, raw_width
+from wwr.domain.axis import EntryPauseConfig, RateEvent
+from wwr.domain.geometry import ViewportGeometry
+from wwr.domain.state import HudSnapshot, RoiTick
 
 GEOM_1080 = ViewportGeometry.from_16_9(1920, 1080)
 

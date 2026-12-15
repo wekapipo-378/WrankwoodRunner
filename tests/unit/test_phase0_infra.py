@@ -7,8 +7,8 @@ import os
 import threading
 import time
 
-from waa.logging_setup import setup_logging, start_session_log, stop_session_log
-from waa.resources.manager import (
+from wwr.logging_setup import setup_logging, start_session_log, stop_session_log
+from wwr.resources.manager import (
     GIT_REMOTE,
     MIRROR_PRESETS,
     ResourceManager,
@@ -19,15 +19,15 @@ from waa.resources.manager import (
 
 
 def test_logging_setup_and_session_log(tmp_path, monkeypatch):
-    monkeypatch.setattr("waa.logging_setup.app_root", lambda: str(tmp_path))
+    monkeypatch.setattr("wwr.logging_setup.app_root", lambda: str(tmp_path))
     logger = setup_logging(verbose=True)
     path = start_session_log(prefix="unit")
-    logger.info("hello waa v2")
+    logger.info("hello wwr v2")
     stop_session_log()
     assert os.path.isfile(path)
     with open(path, encoding="utf-8") as fh:
         content = fh.read()
-    assert "hello waa v2" in content
+    assert "hello wwr v2" in content
 
 
 def test_build_operator_mapping_and_fingerprint(tmp_path):
@@ -183,7 +183,7 @@ def test_find_git_priority_and_workbuddy_fallbacks(tmp_path, monkeypatch):
     for d in (pf, pf86, local_app, home):
         d.mkdir()
 
-    monkeypatch.setattr("waa.resources.manager.shutil.which", lambda _name: None)
+    monkeypatch.setattr("wwr.resources.manager.shutil.which", lambda _name: None)
     monkeypatch.setenv("ProgramFiles", str(pf))
     monkeypatch.setenv("ProgramFiles(x86)", str(pf86))
     monkeypatch.setenv("ProgramW6432", str(pf))
@@ -212,5 +212,5 @@ def test_find_git_priority_and_workbuddy_fallbacks(tmp_path, monkeypatch):
     assert ResourceManager.find_git() == str(std_git)
 
     # 5. PATH git takes highest precedence
-    monkeypatch.setattr("waa.resources.manager.shutil.which", lambda _name: r"C:\path\git.exe")
+    monkeypatch.setattr("wwr.resources.manager.shutil.which", lambda _name: r"C:\path\git.exe")
     assert ResourceManager.find_git() == r"C:\path\git.exe"

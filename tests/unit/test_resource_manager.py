@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from waa.resources.manager import ResourceManager
+from wwr.resources.manager import ResourceManager
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_swap_failure_puts_old_resources_back(repo: Path, monkeypatch: pytest.Mo
             raise PermissionError("占用中")
         real(src, dst)
 
-    monkeypatch.setattr("waa.resources.manager.os.rename", flaky)
+    monkeypatch.setattr("wwr.resources.manager.os.rename", flaky)
     with pytest.raises(RuntimeError, match="换不上去"):
         mgr._clone_fresh("https://example.invalid/repo.git")
     assert (repo / "levels.json").read_text(encoding="utf-8") == "old"
@@ -112,7 +112,7 @@ def test_unreadable_old_is_kept(repo: Path, monkeypatch: pytest.MonkeyPatch) -> 
         onerror(PermissionError("拒绝访问"))
         return iter(())
 
-    monkeypatch.setattr("waa.resources.manager.os.walk", denied)
+    monkeypatch.setattr("wwr.resources.manager.os.walk", denied)
     mgr._clone_fresh("https://example.invalid/repo.git")
     assert (repo / "levels.json").read_text(encoding="utf-8") == "new"
     assert _names(repo) == ["ArknightsGameResource", "ArknightsGameResource.bak"]

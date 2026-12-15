@@ -12,9 +12,9 @@ import cv2
 import numpy as np
 import pytest
 
-from waa.domain.axis import AxisAction
-from waa.domain.geometry import ViewportGeometry
-from waa.domain.state import (
+from wwr.domain.axis import AxisAction
+from wwr.domain.geometry import ViewportGeometry
+from wwr.domain.state import (
     ActionRuntimeResult,
     ClockSnapshot,
     DeployedUnit,
@@ -22,8 +22,8 @@ from waa.domain.state import (
     HudSnapshot,
     OcrSnapshot,
 )
-from waa.engine.event_bus import EventBus
-from waa.engine.primitives import (
+from wwr.engine.event_bus import EventBus
+from wwr.engine.primitives import (
     CANCEL_PENDING_DEPLOY_RATIO,
     DEPLOY_CARD_RATIO,
     DEPLOY_DRAG_STEP,
@@ -39,9 +39,9 @@ from waa.engine.primitives import (
     ActionPrimitives,
     clamp_direction_swipe,
 )
-from waa.engine.state_store import BattleStateStore
-from waa.engine.verifier import ActionVerifier
-from waa.paths import app_root
+from wwr.engine.state_store import BattleStateStore
+from wwr.engine.verifier import ActionVerifier
+from wwr.paths import app_root
 
 
 class MockTouch:
@@ -836,7 +836,7 @@ def test_clamp_direction_swipe_shifts_inward_at_right_edge_and_bounds_trajectory
 def test_drag_card_to_tile_uniform_steps_like_main(monkeypatch: pytest.MonkeyPatch) -> None:
     """与 main 一致：中间点 -> 落点匀速 10 步，每步 20ms；落点停 0.08s 再抬手。"""
     waits: list[float] = []
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
 
     assert DEPLOY_DRAG_STEPS == 10
     assert DEPLOY_DRAG_STEP == pytest.approx(0.02)
@@ -1077,7 +1077,7 @@ def test_select_waits_for_camera_after_bullet_exit(
     if not still_bullet:
         store.update_tick(*_make_tick(2, bullet=False, sample_ts=now_at))
     log: list[Any] = []
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda s: log.append(round(s, 3)))
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda s: log.append(round(s, 3)))
 
     class _Touch:
         def tap(self, _x: int, _y: int) -> None:

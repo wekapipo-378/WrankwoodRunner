@@ -5,21 +5,21 @@ import {
   applyLoadedAxis,
   pushToast,
   saveCurrentAxis,
-  useWaaStore,
-} from '../stores/waaStore'
+  useWwrStore,
+} from '../stores/wwrStore'
 import {
   baseFilename,
   formatBytes,
   formatFileTime,
   stripAxisExtension,
 } from '../utils/format'
-import type { AxisFileItem } from '../types/waa'
+import type { AxisFileItem } from '../types/wwr'
 
 const emit = defineEmits<{
   loaded: []
 }>()
 
-const { runtime, axis } = useWaaStore()
+const { runtime, axis } = useWwrStore()
 
 const files = ref<AxisFileItem[]>([])
 const loading = ref(false)

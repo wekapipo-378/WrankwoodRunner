@@ -6,9 +6,9 @@ import {
   pushToast,
   refreshFullState,
   setResourceProgress,
-  useWaaStore,
-} from '../stores/waaStore'
-import type { ResourceMirrorPreset, SelfTestResponse } from '../types/waa'
+  useWwrStore,
+} from '../stores/wwrStore'
+import type { ResourceMirrorPreset, SelfTestResponse } from '../types/wwr'
 
 const DEFAULT_MIRRORS: ResourceMirrorPreset[] = [
   { id: 'direct', label: 'GitHub 直连（默认）', prefix: '' },
@@ -27,7 +27,7 @@ const {
   resourceDoneSeq,
   lastResourceMessage,
   lastResourceError,
-} = useWaaStore()
+} = useWwrStore()
 
 const starting = ref(false)
 const localMessage = ref('')
@@ -276,13 +276,13 @@ onBeforeUnmount(() => {
         <!-- Mirror source selector -->
         <div class="flex flex-wrap items-center gap-2.5">
           <label
-            for="waa-resource-mirror"
+            for="wwr-resource-mirror"
             class="text-[12px] text-[#8ba09b] shrink-0"
           >
             镜像源
           </label>
           <select
-            id="waa-resource-mirror"
+            id="wwr-resource-mirror"
             v-model="selectedMirror"
             class="paper-select text-[12.5px] py-1.5 min-w-[180px]"
             :disabled="isUpdating"
@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
             />
             <div
               v-else
-              class="waa-progress-indeterminate h-full bg-[#4fb3a0]"
+              class="wwr-progress-indeterminate h-full bg-[#4fb3a0]"
             />
           </div>
           <div class="flex items-baseline justify-between gap-3 text-[12px] text-[#6d8480]">
@@ -419,16 +419,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.waa-progress-indeterminate {
+.wwr-progress-indeterminate {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 38%;
   border-radius: 9999px;
-  animation: waa-indeterminate-slide 1.35s ease-in-out infinite;
+  animation: wwr-indeterminate-slide 1.35s ease-in-out infinite;
 }
 
-@keyframes waa-indeterminate-slide {
+@keyframes wwr-indeterminate-slide {
   0% {
     transform: translateX(-110%);
   }

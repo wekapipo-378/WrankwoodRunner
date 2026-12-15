@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from waa.perception.ocr_service import OcrService
+from wwr.perception.ocr_service import OcrService
 
 
 class _OneAtATimeEngine:
@@ -98,16 +98,16 @@ def test_rows_snapshot_falls_back_when_empty() -> None:
 
 
 def test_backend_env_switches_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """WAA_OCR_BACKEND 能选引擎：winrt 不建 RapidOCR，rapid 会建（但不加载模型）。"""
-    monkeypatch.setenv("WAA_OCR_BACKEND", "winrt")
+    """WWR_OCR_BACKEND 能选引擎：winrt 不建 RapidOCR，rapid 会建（但不加载模型）。"""
+    monkeypatch.setenv("WWR_OCR_BACKEND", "winrt")
     svc = OcrService()
     assert svc._backend == "winrt" and svc._rapid is None
 
-    monkeypatch.setenv("WAA_OCR_BACKEND", "rapid")
+    monkeypatch.setenv("WWR_OCR_BACKEND", "rapid")
     svc2 = OcrService()
     assert svc2._backend == "rapid" and svc2._rapid is not None
 
-    monkeypatch.delenv("WAA_OCR_BACKEND")
+    monkeypatch.delenv("WWR_OCR_BACKEND")
     svc3 = OcrService()
     assert svc3._backend == "rapid"  # 没设环境变量时默认 rapid
 
@@ -117,7 +117,7 @@ def test_backend_env_switches_engine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_frame_overlay_config_roundtrip(tmp_path) -> None:
     """浮窗设置：坏值收进范围、写回能读出来。"""
-    from waa.ui.frame_overlay import FrameOverlayConfig, read_config, write_config
+    from wwr.ui.frame_overlay import FrameOverlayConfig, read_config, write_config
 
     p = tmp_path / "frame_overlay.json"
     cfg = write_config(
@@ -134,7 +134,7 @@ def test_frame_overlay_config_roundtrip(tmp_path) -> None:
 
 
 def test_frame_overlay_lines_respect_switches() -> None:
-    from waa.ui.frame_overlay import FrameOverlayConfig, format_lines
+    from wwr.ui.frame_overlay import FrameOverlayConfig, format_lines
 
     state = {"frame": 120, "phase": "步进中", "speed_m": 2.0, "bullet": True, "log": "点演习"}
     on = format_lines(FrameOverlayConfig(), state)

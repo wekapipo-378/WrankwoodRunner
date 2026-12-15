@@ -6,8 +6,8 @@ import cv2
 import numpy as np
 import pytest
 
-from waa.platform import capture_bus
-from waa.platform.capture_bus import bgra_to_bgr
+from wwr.platform import capture_bus
+from wwr.platform.capture_bus import bgra_to_bgr
 
 
 def _bgra(h: int, w: int) -> np.ndarray:

@@ -1,11 +1,11 @@
-"""Unit tests for waa.clock cost math, rate calibration, and negative-cost sign detection."""
+"""Unit tests for wwr.clock cost math, rate calibration, and negative-cost sign detection."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from waa.clock import cost_calib, cost_model, cost_sign
+from wwr.clock import cost_calib, cost_model, cost_sign
 
 # 真实 1920x1080 截图实测的 100% 回费 2/30..29/30 宽度序列
 EMPIRICAL_FILL_WIDTHS_100 = [

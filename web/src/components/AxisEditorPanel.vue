@@ -8,16 +8,16 @@ import {
   removeAction,
   scheduleAxisSync,
   sortActionsByFrame,
-  useWaaStore,
-} from '../stores/waaStore'
+  useWwrStore,
+} from '../stores/wwrStore'
 import {
   ACTION_KIND_OPTIONS,
   CONDITION_PRESETS,
   directionDisplay,
 } from '../utils/format'
-import type { ActionKind, ActionRuntimeResult, AxisAction, Direction } from '../types/waa'
+import type { ActionKind, ActionRuntimeResult, AxisAction, Direction } from '../types/wwr'
 
-const { axis, runtime, selectedActionId, dirty } = useWaaStore()
+const { axis, runtime, selectedActionId, dirty } = useWwrStore()
 
 type PopupMenuState =
   | { type: 'kind'; actionId: string; top: number; left: number }

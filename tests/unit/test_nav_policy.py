@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-import waa.engine.nav_policy as np_
-from waa.engine.nav_policy import (
+import wwr.engine.nav_policy as np_
+from wwr.engine.nav_policy import (
     Confirmer,
     Decision,
     RoundTracker,
@@ -15,7 +15,7 @@ from waa.engine.nav_policy import (
     TargetError,
     decide,
 )
-from waa.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
+from wwr.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
 
 T = Target("1-7", "暴君")
 

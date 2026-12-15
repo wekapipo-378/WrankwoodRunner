@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-# 必须放在最前：借用别处的 Python 时，它可能装着另一份 waa，不能导到那一份去。
+# 必须放在最前：借用别处的 Python 时，它可能装着另一份 wwr，不能导到那一份去。
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path[:1]:
     sys.path.insert(0, str(ROOT))
@@ -29,24 +29,24 @@ if str(ROOT) not in sys.path[:1]:
 from tools.nav_dry_run import RUNS_DIR, STOP_HOTKEY, load_levels  # noqa: E402
 from tools.nav_look import HUD_TEXT  # noqa: E402
 from tools.nav_snap import SnapError, save_png, shot_name  # noqa: E402
-from waa.engine.nav_hands import WinHands  # noqa: E402
-from waa.engine.nav_loop import capture_problem  # noqa: E402
-from waa.engine.nav_policy import (  # noqa: E402
+from wwr.engine.nav_hands import WinHands  # noqa: E402
+from wwr.engine.nav_loop import capture_problem  # noqa: E402
+from wwr.engine.nav_policy import (  # noqa: E402
     TargetError,
     missing_glyph_text,
     resolve_target,
 )
-from waa.engine.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle  # noqa: E402
-from waa.perception import OcrService  # noqa: E402
-from waa.perception.nav_detector import NavDetector, OcrLines, ocr_lines  # noqa: E402
-from waa.platform import (  # noqa: E402
+from wwr.engine.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle  # noqa: E402
+from wwr.perception import OcrService  # noqa: E402
+from wwr.perception.nav_detector import NavDetector, OcrLines, ocr_lines  # noqa: E402
+from wwr.platform import (  # noqa: E402
     CaptureBus,
     GlobalHotkeyManager,
     ensure_dpi_awareness,
     find_game_window,
     is_admin,
 )
-from waa.resources.manager import LEVELS_PATH  # noqa: E402
+from wwr.resources.manager import LEVELS_PATH  # noqa: E402
 
 PERIOD_S = 0.3
 AFTER_SHOT_S = 1.0

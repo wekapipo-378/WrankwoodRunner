@@ -1,2 +1,2 @@
-# WAA v2 runtime dependencies (canonical source is pyproject.toml)
+# WWR v2 runtime dependencies (canonical source is pyproject.toml)
 -e .

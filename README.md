@@ -14,7 +14,7 @@ v2 完成「存核脱壳」重构：**彻底剥离 Excel COM 运行时**，改�
 - **可切换帧时钟**：支持「费用条表（`cost_bar`）」「暂停键秒表（`logic_icon`，1X 等效逻辑秒积分）」「主备混合表（`hybrid`，费用条为主持续校准、失明/0 回费时秒表补盲）」。
 - **内置安全条件求值（`when`）**：微秒级 AST 白名单求值，支持 Pre-select（如 `cost >= 15 and prev_ok`）与 Unit-panel（如 `hp_cur < 100`，选人后同步左侧面板 OCR 求值）。
 - **收窄找卡与临时截图绑卡**：默认仅比对当前轴内干员（≤13 人），支持 WebUI 框选画面临时绑定新皮肤/召唤物，缓存改用 SHA-256 内容指纹。
-- **内置置顶帧数浮窗**：`waa/ui/frame_overlay.py`（F7 开关，可调字号/透明度，位置选游戏窗口的四个角之一；点击穿透，不挡游戏，也不抢前台）。
+- **内置置顶帧数浮窗**：`wwr/ui/frame_overlay.py`（F7 开关，可调字号/透明度，位置选游戏窗口的四个角之一；点击穿透，不挡游戏，也不抢前台）。
 
 ## 环境与快速启动
 
@@ -44,10 +44,10 @@ cd ..
 .\start_wwr.bat
 
 # 开发/离线编辑模式（不提权、不开悬浮窗）
-.venv\Scripts\python.exe -m waa.cli --no-admin --no-frame-window
+.venv\Scripts\python.exe -m wwr.cli --no-admin --no-frame-window
 
 # 环境自检
-.venv\Scripts\python.exe -m waa.cli --selftest
+.venv\Scripts\python.exe -m wwr.cli --selftest
 ```
 
 前端开发热更新：
@@ -62,7 +62,7 @@ npm run dev
 ```powershell
 # 后端单元测试与静态检查
 .venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe -m ruff check waa tests tools
+.venv\Scripts\python.exe -m ruff check wwr tests tools
 
 # 前端类型检查与构建
 cd web
@@ -76,13 +76,13 @@ npm run build
 ## 目录结构
 
 ```text
-waa/
+wwr/
 ├── domain/       纯数据模型、ViewportGeometry、AST 安全条件求值（零 Win32/CV 依赖）
 ├── io/           JSON 原子存储、极简 openpyxl 适配、JSONL/CSV 复盘日志
 ├── platform/     唯一 DPI、窗口/单实例锁、降权拉浏览器、两级 CaptureBus、触控/Win32输入、热键
 ├── perception/   统一 HUD 识别、轴内收窄找卡、常驻零PNG WinRT OCR、编队检测、16:9 地图投影
 ├── clock/        FrameClock 协议、生命周期哨兵、费用条/暂停键/主备混合时钟、开局抢暂停
-├── engine/       BattleStateStore、EventBus、ActionPrimitives、ActionVerifier、AxisScheduler、WaaRuntime
+├── engine/       BattleStateStore、EventBus、ActionPrimitives、ActionVerifier、AxisScheduler、WwrRuntime
 ├── resources/    ArknightsGameResource 首次 git clone / 更新与 SHA-256 指纹
 ├── server/       FastAPI REST + 20Hz WebSocket 广播 + 静态前端托管
 └── cli.py        统一启动入口

@@ -16,14 +16,14 @@ import cv2
 import numpy as np
 import pytest
 
-from waa.perception.card_detector import (
+from wwr.perception.card_detector import (
     FLAG_TEMPLATE_PATH,
     OPER_AVATAR_MOVE,
     OPER_CLICK_MOVE,
     STANDARD_FLAG_PITCH,
     CardDetector,
 )
-from waa.perception.ocr_service import parse_hud_lines
+from wwr.perception.ocr_service import parse_hud_lines
 
 PITCH = 107.0  # 实机 1920x1080 的卡片间距（标准 1280 宽）
 
@@ -91,7 +91,7 @@ def _smooth(seed: int, size: int = 60) -> np.ndarray:
 
 
 def _identity(det: CardDetector, frame: np.ndarray, idx: int, scope: list[str]) -> tuple[str | None, float]:
-    from waa.perception import card_detector as cd
+    from wwr.perception import card_detector as cd
 
     strip, yo = cd._crop_bottom_strip_standard(frame)
     gray = cd._to_gray(strip)
@@ -133,7 +133,7 @@ def test_selected_raised_card_is_seen(tmp_path: Path) -> None:
 
 def test_look_alike_card_not_taken_for_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """要找的卡不在栏里时，长得有点像的别人的卡（0.70~门槛）不能当成它（芬 -> 伊内丝）。"""
-    from waa.perception import card_detector as cd
+    from wwr.perception import card_detector as cd
 
     target, other = _smooth(31), _smooth(32)
     look_alike = cv2.addWeighted(target, 0.55, other, 0.45, 0)
@@ -177,7 +177,7 @@ def test_panel_name_trims_noise_and_keeps_real_names() -> None:
 
 def test_deploy_fail_screenshot_keeps_unit_name(tmp_path: Path) -> None:
     """中文名以前全变成「_」：同一帧部署两个干员都失败时，后一张盖掉前一张，对不上是谁。"""
-    from waa.engine.verifier import ActionVerifier
+    from wwr.engine.verifier import ActionVerifier
 
     verifier = ActionVerifier(debug_dir=str(tmp_path))
     bgr = np.full((90, 160, 3), 40, dtype=np.uint8)
@@ -192,6 +192,6 @@ def test_deploy_fail_screenshot_keeps_unit_name(tmp_path: Path) -> None:
 
 def test_locate_threshold_between_impostor_and_selected_card() -> None:
     """门槛（2026-12-04 实机，编队 12 人 + 棋子）：别人的卡最高 0.73，被选中上移的真卡最低 0.82。"""
-    from waa.perception import card_detector as cd
+    from wwr.perception import card_detector as cd
 
     assert 0.73 < cd.CARD_LOCATE_MIN_MATCH < 0.82

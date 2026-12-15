@@ -1,4 +1,4 @@
-"""从 ``out/nav_shots`` 的截图和录像裁出识别模板，写到 ``waa/templates/stage_nav``。
+"""从 ``out/nav_shots`` 的截图和录像裁出识别模板，写到 ``wwr/templates/stage_nav``。
 
 补字模：把新截图放进 ``out/nav_shots``，在下面 ``MAP_GLYPHS`` / ``DETAIL_GLYPHS``
 里加一行，再运行本工具。只裁按钮、单字这类小块，不含账号信息。
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path[:1]:
     sys.path.insert(0, str(ROOT))
 
-from waa.perception import nav_detector as nd  # noqa: E402
+from wwr.perception import nav_detector as nd  # noqa: E402
 
 SHOTS = ROOT / "out" / "nav_shots"
 OUT = ROOT.joinpath(*nd.TEMPLATE_DIR)

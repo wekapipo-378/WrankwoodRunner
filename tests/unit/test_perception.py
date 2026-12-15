@@ -1,4 +1,4 @@
-"""Unit tests for the WAA v2 perception layer (`waa/perception/`)."""
+"""Unit tests for the WWR v2 perception layer (`wwr/perception/`)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ import cv2
 import numpy as np
 import pytest
 
-from waa.domain.geometry import ViewportGeometry
-from waa.domain.state import HudSnapshot, OcrSnapshot, RoiTick
-from waa.paths import bundle_root
-from waa.perception.card_detector import (
+from wwr.domain.geometry import ViewportGeometry
+from wwr.domain.state import HudSnapshot, OcrSnapshot, RoiTick
+from wwr.paths import bundle_root
+from wwr.perception.card_detector import (
     FLAG_TEMPLATE_PATH,
     OPER_AVATAR_MOVE,
     OPER_CLICK_MOVE,
@@ -29,7 +29,7 @@ from waa.perception.card_detector import (
     operator_cards,
     to_frame_ratio,
 )
-from waa.perception.hud_detector import (
+from wwr.perception.hud_detector import (
     PAUSE_ROI_H,
     PAUSE_ROI_W,
     SPEED_ROI_H,
@@ -38,7 +38,7 @@ from waa.perception.hud_detector import (
     default_pause_template_dir,
     default_speed_template_dir,
 )
-from waa.perception.map_projector import (
+from wwr.perception.map_projector import (
     CALIBRATED_ASPECT,
     MapProjector,
     clear_map_cache,
@@ -46,13 +46,13 @@ from waa.perception.map_projector import (
     load_map_by_code,
     transform_map_to_view,
 )
-from waa.perception.ocr_service import (
+from wwr.perception.ocr_service import (
     OcrService,
     crop_hud_right,
     fix_ocr_digits,
     parse_hud_lines,
 )
-from waa.perception.stage_detector import (
+from wwr.perception.stage_detector import (
     find_start_button,
     hud_begin_score,
     is_start_screen,
@@ -708,7 +708,7 @@ class TestOcrParsing:
 class TestStageDetector:
     def test_start_screen_and_find_start_button(self) -> None:
         start_tpl = cv2.imread(
-            os.path.join(bundle_root(), "waa", "resources", "StartOperation.png"),
+            os.path.join(bundle_root(), "wwr", "resources", "StartOperation.png"),
             cv2.IMREAD_COLOR,
         )
         assert start_tpl is not None
@@ -753,7 +753,7 @@ class TestStageDetector:
 
     def test_hud_begin_score(self) -> None:
         tpl = cv2.imread(
-            os.path.join(bundle_root(), "waa", "resources", "BattleOfficiallyBegin.png"),
+            os.path.join(bundle_root(), "wwr", "resources", "BattleOfficiallyBegin.png"),
             cv2.IMREAD_COLOR,
         )
         assert tpl is not None
@@ -816,7 +816,7 @@ class TestMapProjector:
 # ---------------------------------------------------------------------------
 def test_perception_layering_imports() -> None:
     forbidden = {"clock", "engine", "server", "core", "platform", "io"}
-    perception_dir = Path(bundle_root()) / "waa" / "perception"
+    perception_dir = Path(bundle_root()) / "wwr" / "perception"
     for py_file in perception_dir.glob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):
@@ -824,9 +824,9 @@ def test_perception_layering_imports() -> None:
                 mod = node.module or ""
                 if node.level == 2 and mod.split(".")[0] in forbidden:
                     raise AssertionError(f"Forbidden relative import in {py_file.name}: ..{mod}")
-                if mod.startswith("waa.") and mod.split(".")[1] in forbidden:
+                if mod.startswith("wwr.") and mod.split(".")[1] in forbidden:
                     raise AssertionError(f"Forbidden absolute import in {py_file.name}: {mod}")
             elif isinstance(node, ast.Import):
                 for alias in node.names:
-                    if alias.name.startswith("waa.") and alias.name.split(".")[1] in forbidden:
+                    if alias.name.startswith("wwr.") and alias.name.split(".")[1] in forbidden:
                         raise AssertionError(f"Forbidden import in {py_file.name}: {alias.name}")

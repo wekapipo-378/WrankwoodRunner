@@ -8,7 +8,7 @@ import type {
   MapPayload,
   RecordToggleResponse,
   SelfTestResponse,
-} from '../types/waa'
+} from '../types/wwr'
 
 export class ApiError extends Error {
   status: number

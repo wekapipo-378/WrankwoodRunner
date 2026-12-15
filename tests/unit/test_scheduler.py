@@ -1,4 +1,4 @@
-"""Offline unit tests for AxisScheduler and WaaRuntime (Phase 4b)."""
+"""Offline unit tests for AxisScheduler and WwrRuntime (Phase 4b)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from waa.clock import EntryPause
-from waa.domain.axis import (
+from wwr.clock import EntryPause
+from wwr.domain.axis import (
     AxisAction,
     AxisDocument,
     AxisMeta,
@@ -23,8 +23,8 @@ from waa.domain.axis import (
     LeadMsConfig,
     RateEvent,
 )
-from waa.domain.geometry import ViewportGeometry
-from waa.domain.state import (
+from wwr.domain.geometry import ViewportGeometry
+from wwr.domain.state import (
     ClockSnapshot,
     DeployedUnit,
     FramePacket,
@@ -32,16 +32,16 @@ from waa.domain.state import (
     OcrSnapshot,
     RoiTick,
 )
-from waa.engine import (
+from wwr.engine import (
     ActionPrimitives,
     ActionVerifier,
     AxisScheduler,
     BattleStateStore,
     EventBus,
-    WaaRuntime,
+    WwrRuntime,
 )
-from waa.engine.clock_pump import ClockPump
-from waa.engine.primitives import (
+from wwr.engine.clock_pump import ClockPump
+from wwr.engine.primitives import (
     CARD_CLICK_WAIT,
     DRAG_MIDDLE_WAIT,
     DROP_WAIT,
@@ -51,8 +51,8 @@ from waa.engine.primitives import (
     VK_ESCAPE,
     VK_SPACE,
 )
-from waa.engine.scheduler import build_rate_events, rebuild_deployed_stack, trim_rate_events
-from waa.platform.capture_bus import CaptureBus
+from wwr.engine.scheduler import build_rate_events, rebuild_deployed_stack, trim_rate_events
+from wwr.platform.capture_bus import CaptureBus
 
 
 class FakeTouch:
@@ -305,8 +305,8 @@ def _make_wired_scheduler(
 
 
 def test_unit_panel_condition_false_deselects_and_skips_retreat(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
@@ -349,8 +349,8 @@ def test_unit_panel_condition_false_deselects_and_skips_retreat(monkeypatch: pyt
 
 
 def test_unit_panel_condition_true_executes_retreat_q(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
@@ -385,8 +385,8 @@ def test_unit_panel_condition_true_executes_retreat_q(monkeypatch: pytest.Monkey
 
 
 def test_pre_select_condition_false_skips_without_selecting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
@@ -410,8 +410,8 @@ def test_pre_select_condition_false_skips_without_selecting(monkeypatch: pytest.
 
 
 def test_pre_select_condition_true_proceeds_to_skill(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
@@ -488,8 +488,8 @@ def test_rebuild_deployed_stack_and_trim_rate_events() -> None:
 
 
 def test_unnamed_device_falls_back_to_view_side(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     proj = FakeProjector({"D2": ((1, 3), (0.30, 0.40), (0.35, 0.45))})
     doc = AxisDocument(
@@ -511,8 +511,8 @@ def test_unnamed_device_falls_back_to_view_side(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_frame_rollback_auto_stops_without_stealing_focus(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
@@ -549,8 +549,8 @@ def test_frame_rollback_auto_stops_without_stealing_focus(monkeypatch: pytest.Mo
 
 
 def test_out_of_battle_auto_stop(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
@@ -575,8 +575,8 @@ def test_out_of_battle_auto_stop(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _late_skill_sched(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
         actions=[AxisAction(id="sk_late", frame=500, kind="skill", unit="桃金娘", pos="D4")],
@@ -624,8 +624,8 @@ def test_failed_page_ignored_while_still_in_battle(monkeypatch: pytest.MonkeyPat
 
 
 def test_f6_manual_pause_and_hot_update_axis(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     proj = FakeProjector({"D4": ((3, 3), (0.50, 0.50), (0.52, 0.50))})
     initial_doc = AxisDocument(
@@ -685,12 +685,12 @@ def test_f6_manual_pause_and_hot_update_axis(monkeypatch: pytest.MonkeyPatch) ->
     assert inp.keys_down.count(SKILL_KEY) == 2
 
 
-# ---- 7. WaaRuntime Offline Workflow (No Game Window) ----
+# ---- 7. WwrRuntime Offline Workflow (No Game Window) ----
 
 
-def test_waa_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
+def test_wwr_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
     axes_dir = tmp_path / "axes"
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(axes_dir),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -818,9 +818,9 @@ def test_waa_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
         rt.shutdown()
 
 
-def test_waa_runtime_preview_and_custom_card_binding(tmp_path: Any) -> None:
+def test_wwr_runtime_preview_and_custom_card_binding(tmp_path: Any) -> None:
     bus = CaptureBus(hwnd=0)
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         capture_bus=bus,
         enable_hotkeys=False,
@@ -849,9 +849,9 @@ def test_waa_runtime_preview_and_custom_card_binding(tmp_path: Any) -> None:
 def test_deploy_fail_cancels_pending_and_saves_debug_png(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.verifier.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.verifier.hybrid_sleep", lambda _s: None)
 
     class _StubCardDetector:
         def locate_operator(self, frame: np.ndarray, unit: str, scope_units: Any = None) -> tuple[float, float, float]:
@@ -912,8 +912,8 @@ def test_deploy_fail_cancels_pending_and_saves_debug_png(
 
 
 def test_stay_alive_session_continues_after_axis_complete(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     proj = FakeProjector({"D4": ((3, 3), (0.50, 0.50), (0.52, 0.50))})
     doc = AxisDocument(
@@ -995,9 +995,9 @@ def test_stay_alive_session_continues_after_axis_complete(monkeypatch: pytest.Mo
 def test_deploy_picked_in_hand_and_already_selected_preserve_cards_before(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.verifier.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.verifier.hybrid_sleep", lambda _s: None)
 
     class _FiveCardDetector:
         def locate_operator(
@@ -1110,8 +1110,8 @@ def test_deploy_skips_blind_drag_when_card_cooling_or_unavailable(
     expected_reason: str,
     expected_msg: str,
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     class _DetailDetector:
         def locate_operator_detail(
@@ -1157,8 +1157,8 @@ def test_deploy_skips_blind_drag_when_card_cooling_or_unavailable(
 def test_retreat_without_when_blocked_by_left_ocr_wrong_operator_and_tolerates_truncation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     proj = FakeProjector({"D4": ((3, 3), (0.50, 0.50), (0.52, 0.50))})
 
@@ -1251,8 +1251,8 @@ def test_retreat_without_when_blocked_by_left_ocr_wrong_operator_and_tolerates_t
 def test_pause_action_single_f6_toggle_resumes_immediately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     proj = FakeProjector({"D4": ((3, 3), (0.50, 0.50), (0.52, 0.50))})
     doc = AxisDocument(
@@ -1310,8 +1310,8 @@ def test_pause_action_single_f6_toggle_resumes_immediately(
 def test_select_battlefield_view_skips_direct_tap_and_primitives_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     assert CARD_CLICK_WAIT == pytest.approx(0.1)
     assert DRAG_MIDDLE_WAIT == pytest.approx(0.1)
@@ -1335,7 +1335,7 @@ def test_select_battlefield_view_skips_direct_tap_and_primitives_defaults(
 
     # Verify tap_space default hold_s=0.008
     sleep_args: list[float] = []
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda s: sleep_args.append(float(s)))
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda s: sleep_args.append(float(s)))
     prim.tap_space()
     assert sleep_args and sleep_args[0] == pytest.approx(0.008)
     assert VK_SPACE in _inp.keys_down
@@ -1360,8 +1360,8 @@ def test_select_battlefield_view_skips_direct_tap_and_primitives_defaults(
 def test_deploy_strict_frame_guard_aborts_before_drag_if_frame_passed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     proj = FakeProjector({"D4": ((3, 3), (0.50, 0.50), (0.52, 0.50))})
     doc = AxisDocument(
@@ -1416,8 +1416,8 @@ def test_deploy_strict_frame_guard_aborts_before_drag_if_frame_passed(
 def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("waa.engine.runtime.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.runtime.app_root", lambda: str(tmp_path))
+    monkeypatch.setattr("wwr.engine.runtime.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.runtime.app_root", lambda: str(tmp_path))
 
     class _StubStageDetector:
         def __init__(self, btn_sequence: list[tuple[float, float] | None]) -> None:
@@ -1441,12 +1441,12 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
                 return None
             return self._seq.pop(0) if len(self._seq) > 1 else self._seq[0]
 
-    def _build_rt(stage_det: Any) -> tuple[WaaRuntime, AxisScheduler, ActionPrimitives, FakeInputWin32]:
+    def _build_rt(stage_det: Any) -> tuple[WwrRuntime, AxisScheduler, ActionPrimitives, FakeInputWin32]:
         bus = CaptureBus(hwnd=0)
         frame = np.full((720, 1280, 3), 64, dtype=np.uint8)
         bus.feed_frame(frame, timespan_s=1.0)
         touch = FakeTouch()
-        rt = WaaRuntime(
+        rt = WwrRuntime(
             axes_dir=str(tmp_path / "axes"),
             capture_bus=bus,
             touch=touch,
@@ -1492,8 +1492,8 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     rt2, sched2, prim2, inp2 = _build_rt(det_focus)
     try:
         rt2.clock_pump._hwnd = 12345
-        monkeypatch.setattr("waa.engine.runtime.is_foreground", lambda _h: False)
-        monkeypatch.setattr("waa.engine.runtime.focus_window", lambda _h: False)
+        monkeypatch.setattr("wwr.engine.runtime.is_foreground", lambda _h: False)
+        monkeypatch.setattr("wwr.engine.runtime.focus_window", lambda _h: False)
         assert rt2._enter_battle_from_squad(sched2, prim2) is False
         assert inp2.mouse_clicks == []
         assert "前台" in rt2.state_store.snapshot().error
@@ -1523,7 +1523,7 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     # Case 4: 从编队界面进新的一把，点击之前帧号、校准偏移归零，部署列表清空（不继承上一把）
     logs: list[str] = []
     monkeypatch.setattr(
-        "waa.engine.runtime.logger.info", lambda msg, *args: logs.append(msg % args)
+        "wwr.engine.runtime.logger.info", lambda msg, *args: logs.append(msg % args)
     )
     stale = [DeployedUnit(unit="桃金娘", pos="B2"), DeployedUnit(unit="克洛丝", pos="C3")]
     for mode in ("cost_bar", "logic_icon", "hybrid"):
@@ -1542,7 +1542,7 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
 
             def _spy_click(
                 ratio: tuple[float, float],
-                _rt: WaaRuntime = rt4,
+                _rt: WwrRuntime = rt4,
                 _frames: list[int] = frames_at_click,
                 _deployed: list[tuple[DeployedUnit, ...]] = deployed_at_click,
                 _orig: Any = orig_click,
@@ -1594,7 +1594,7 @@ def test_observe_mode_f5_pause_on_mark_taps_pause(tmp_path: Any) -> None:
     bus = CaptureBus(hwnd=0)
     bus.feed_frame(np.zeros((720, 1280, 3), dtype=np.uint8), timespan_s=1.0)
     touch = FakeTouch()
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         capture_bus=bus,
         touch=touch,
@@ -1733,10 +1733,10 @@ def test_battle_start_resets_junk_frames_and_missed_start_aborts(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """淡入期费用条干扰不算帧；看到开局帧才从 0 数；没看到就停下、不执行轴。"""
-    monkeypatch.setattr("waa.logging_setup.app_root", lambda: str(tmp_path))
+    monkeypatch.setattr("wwr.logging_setup.app_root", lambda: str(tmp_path))
     from test_clocks import make_bar_strip, make_sign_roi, simulate_fp24_frames
 
-    from waa.io import RunRecorder
+    from wwr.io import RunRecorder
 
     geom = ViewportGeometry.from_16_9(1920, 1080)
     sign = make_sign_roi(negative=False)
@@ -1751,8 +1751,8 @@ def test_battle_start_resets_junk_frames_and_missed_start_aborts(
             r = self.running_val
             return HudSnapshot(tick.seq, tick.timespan_s, r, r is not None, 1.0, False, r is not None)
 
-    def _make() -> tuple[WaaRuntime, AxisScheduler, _StubHud]:
-        rt = WaaRuntime(
+    def _make() -> tuple[WwrRuntime, AxisScheduler, _StubHud]:
+        rt = WwrRuntime(
             axes_dir=str(tmp_path / "axes"),
             capture_bus=CaptureBus(hwnd=0),
             touch=FakeTouch(),
@@ -1779,7 +1779,7 @@ def test_battle_start_resets_junk_frames_and_missed_start_aborts(
         )
         return rt, sched, hud
 
-    def _feed(rt: WaaRuntime, seq: int, t: float, w: int, cap: bool, peak: int) -> None:
+    def _feed(rt: WwrRuntime, seq: int, t: float, w: int, cap: bool, peak: int) -> None:
         rt.clock_pump._process_tick(
             RoiTick(
                 seq, t, t, geom, None, None, make_bar_strip(w, cap_bright=cap), sign,
@@ -1844,14 +1844,14 @@ def test_battle_start_resets_junk_frames_and_missed_start_aborts(
 def test_run_worker_waits_for_entry_pause_and_writes_session_log(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("waa.logging_setup.app_root", lambda: str(tmp_path))
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.logging_setup.app_root", lambda: str(tmp_path))
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
     bus = CaptureBus(hwnd=0)
     bus.feed_frame(np.zeros((720, 1280, 3), dtype=np.uint8), timespan_s=1.0)
     touch = FakeTouch()
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         capture_bus=bus,
         touch=touch,
@@ -1918,7 +1918,7 @@ def test_run_worker_waits_for_entry_pause_and_writes_session_log(
 
         sched.run = _spy_run  # type: ignore[method-assign]
 
-        from waa.io import RunRecorder
+        from wwr.io import RunRecorder
 
         rec = RunRecorder(run_dir=str(tmp_path / "rec"))
         rt._run_worker(sched, prim, doc, None, rec, lambda: None)
@@ -1945,10 +1945,10 @@ def test_stop_while_switching_speed_is_not_lost(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch, start_pause: bool
 ) -> None:
     """切 2 倍速期间按停止：一个动作都不做，也不额外按暂停。"""
-    from waa.io import RunRecorder
+    from wwr.io import RunRecorder
 
-    monkeypatch.setattr("waa.logging_setup.app_root", lambda: str(tmp_path))
-    rt = WaaRuntime(
+    monkeypatch.setattr("wwr.logging_setup.app_root", lambda: str(tmp_path))
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         capture_bus=CaptureBus(hwnd=0),
         touch=FakeTouch(),
@@ -2011,15 +2011,15 @@ def test_prepare_round_builds_everything_new_in_order(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """连准备两局：全部新建，上一把的回费回调不再被叫到；顺序是换时钟 → 预加载 → 挂开局抢暂停 → 记录。"""
-    import waa.engine.runtime as rt_mod
-    from waa.io import RunRecorder
+    import wwr.engine.runtime as rt_mod
+    from wwr.io import RunRecorder
 
     made = iter(range(10))
     monkeypatch.setattr(
         rt_mod, "RunRecorder", lambda: RunRecorder(run_dir=str(tmp_path / f"rec{next(made)}"))
     )
     bus = CaptureBus(hwnd=0)
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         capture_bus=bus,
         touch=FakeTouch(),
@@ -2089,10 +2089,10 @@ def test_blind_step_syncs_state_store_without_double_step(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """advance_blind keeps pkt_seq unchanged on real clocks; state_store must sync immediately."""
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
 
-    from waa.clock.cost_bar_clock import CostBarClock
+    from wwr.clock.cost_bar_clock import CostBarClock
 
     clk = CostBarClock(rate_percent=100.0, require_hud=False)
     clk.arm(100)
@@ -2173,7 +2173,7 @@ def test_blind_step_syncs_state_store_without_double_step(
     assert sched.current_frame() == 101
 
     # Also verify ClockPump.advance_blind preserves frame_offset and syncs store
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -2240,8 +2240,8 @@ def test_rate_events_respect_frame_offset_and_live_recalibration() -> None:
 def _exit_reason_sched(
     monkeypatch: pytest.MonkeyPatch, *, normal_leave: bool | None = None
 ) -> tuple[AxisScheduler, BattleStateStore, EventBus, FakeClock, FakeTouch, FakeInputWin32, ActionPrimitives]:
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: None)
     doc = AxisDocument(
         settings=AxisSettings(end_pause=True),
         actions=[AxisAction(id="sk", frame=300, kind="skill", unit="桃金娘", pos="D4")],
@@ -2290,7 +2290,7 @@ def test_exit_reason_finished(
 ) -> None:
     sched, *_ = _exit_reason_sched(monkeypatch)
     _during_action(sched, lambda: None)
-    with caplog.at_level("INFO", logger="waa.engine.scheduler"):
+    with caplog.at_level("INFO", logger="wwr.engine.scheduler"):
         sched.run(start_frame=300)
     assert sched.exit_reason == "finished"
     assert "退出原因：轴执行完" in caplog.text
@@ -2329,7 +2329,7 @@ def _pause_taps(
         if sleeps[0] > 50:
             sched.request_stop()
 
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", _sleep)
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", _sleep)
     sched.run(start_frame=300, stay_alive_on_complete=stay)
     return sched, store, len(touch.events) - before
 
@@ -2337,7 +2337,7 @@ def _pause_taps(
 def test_end_pause_ends_run_exits_after_pause(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level("INFO", logger="waa.engine.scheduler"):
+    with caplog.at_level("INFO", logger="wwr.engine.scheduler"):
         sched, store, taps = _pause_taps(monkeypatch, ends_run=True)
     assert sched.exit_reason == "end_pause"
     assert "退出原因：轴打完后暂停" in caplog.text
@@ -2372,7 +2372,7 @@ def test_exit_reason_user_stop_while_waiting_after_axis(monkeypatch: pytest.Monk
     _during_action(sched, lambda: None)
     sched.primitives.resume = lambda **_k: True  # type: ignore[method-assign]  # 轴打完正常继续
     # 等待循环睡觉时按停止：不抛异常，直接跳出循环
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: sched.request_stop())
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: sched.request_stop())
     sched.run(start_frame=300, stay_alive_on_complete=True)
     assert sched.exit_reason == "user_stop"
     assert store.snapshot().phase == "轴完成"
@@ -2385,7 +2385,7 @@ def test_exit_reason_out_of_battle_while_waiting_after_axis(
     sched.doc.settings.end_pause = False
     _during_action(sched, lambda: None)
     leave = _leave_battle_misread_running(clk, store)
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: leave())
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: leave())
     sched.run(start_frame=300, stay_alive_on_complete=True)
     assert sched.exit_reason == "out_of_battle"
 
@@ -2395,7 +2395,7 @@ def test_out_of_battle_switch_off_keeps_old_behavior(
 ) -> None:
     sched, store, bus, clk, touch, inp, _prim = _exit_reason_sched(monkeypatch)
     _during_action(sched, _leave_battle_misread_running(clk, store))
-    with caplog.at_level("INFO", logger="waa.engine.scheduler"):
+    with caplog.at_level("INFO", logger="wwr.engine.scheduler"):
         sched.run(start_frame=300)
 
     msg = "离开战斗超过 3.0s，已自动停止"
@@ -2413,7 +2413,7 @@ def test_out_of_battle_switch_on_no_error_no_touch(
 ) -> None:
     sched, store, bus, clk, touch, inp, _prim = _exit_reason_sched(monkeypatch, normal_leave=True)
     _during_action(sched, _leave_battle_misread_running(clk, store))
-    with caplog.at_level("INFO", logger="waa.engine.scheduler"):
+    with caplog.at_level("INFO", logger="wwr.engine.scheduler"):
         sched.run(start_frame=300)
 
     assert sched.exit_reason == "out_of_battle"
@@ -2502,7 +2502,7 @@ def test_exit_reason_error_is_still_raised(
         raise ValueError("boom")
 
     _during_action(sched, _boom)
-    with caplog.at_level("INFO", logger="waa.engine.scheduler"):
+    with caplog.at_level("INFO", logger="wwr.engine.scheduler"):
         with pytest.raises(ValueError, match="boom"):
             sched.run(start_frame=300)
     assert sched.exit_reason == "error"
@@ -2576,7 +2576,7 @@ def test_rebind_clock_swaps_and_refreshes() -> None:
 
 def test_calibrate_switches_mode_while_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """轴运行中切时钟模式：不报错、帧号继承、新时钟交给调度器。"""
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -2630,7 +2630,7 @@ def test_speed_action_ignored_when_frame_missed() -> None:
 
 
 def test_axis_roundtrip_keeps_speed() -> None:
-    from waa.domain.axis import AxisAction as A
+    from wwr.domain.axis import AxisAction as A
 
     a = A(frame=30, kind="speed", speed=2)
     again = A.model_validate(a.model_dump())
@@ -2676,7 +2676,7 @@ def _speed_action_world(
     monkeypatch: pytest.MonkeyPatch, *, real: int, frame: int = 100
 ) -> tuple[AxisScheduler, FakeClock, BattleStateStore, dict[str, int], ActionPrimitives]:
     """假游戏：暂停在子弹时间里，真实倍速是 ``real``，但子弹时间里 HUD 一律读成 1。"""
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
     doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
     sched, store, _bus, clock, _touch, inp, prim = _make_wired_scheduler(doc, frame=frame)
     game = {"real": real, "presses": 0}
@@ -2743,7 +2743,7 @@ def _walk_to_target(
     tweak: Any = None,
 ) -> tuple[bool, list[tuple[int, float]], int, int]:
     """停在 ``start``，目标第 100 帧；返回 (到没到, 快走了哪些, 慢走几步, 最后帧号)。"""
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
     doc = AxisDocument(
         settings=AxisSettings(end_pause=False, lead_ms=LeadMsConfig(x1=600, x2=300)),
         actions=[AxisAction(id="p", frame=100, kind="pause")],
@@ -2846,7 +2846,7 @@ def _preselect_order(
     **action_kw: Any,
 ) -> tuple[bool, int | None, list[str]]:
     """停在第 99 帧，第 100 帧放技能 / 撤退；返回 (成败, 实际帧, 做事的先后)。"""
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
     action = AxisAction(**{"id": "s", "frame": 100, "kind": "skill", "unit": "芬", **action_kw})
     doc = AxisDocument(
         settings=AxisSettings(

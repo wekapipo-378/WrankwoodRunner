@@ -9,17 +9,17 @@ from typing import Any
 
 import pytest
 
-from waa.domain.axis import AxisAction, AxisDocument, AxisSettings
-from waa.engine.nav_config import NavConfigError, read_nav_config
-from waa.engine.nav_loop import (
+from wwr.domain.axis import AxisAction, AxisDocument, AxisSettings
+from wwr.engine.nav_config import NavConfigError, read_nav_config
+from wwr.engine.nav_loop import (
     GEAR_POINT,
     QUIT_CONFIRM_POINT,
     RoundWatcher,
     abandon_battle,
     judge_round,
 )
-from waa.engine.nav_policy import RoundTracker
-from waa.perception.nav_detector import NavPage
+from wwr.engine.nav_policy import RoundTracker
+from wwr.perception.nav_detector import NavPage
 
 # ---- 配置：leak_limit 默认 1 ----
 
@@ -192,8 +192,8 @@ def test_abandon_stopped_before_anything() -> None:
 def test_scheduler_abandon_waiting_for_next_action(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.unit.test_scheduler import FakeProjector, _make_wired_scheduler
 
-    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: time.sleep(0.001))
-    monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: time.sleep(0.001))
+    monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: time.sleep(0.001))
+    monkeypatch.setattr("wwr.engine.scheduler.hybrid_sleep", lambda _s: time.sleep(0.001))
     doc = AxisDocument(
         settings=AxisSettings(end_pause=False),
         actions=[AxisAction(id="sk_late", frame=5000, kind="skill", unit="桃金娘", pos="D4")],
@@ -280,7 +280,7 @@ def test_server_nav_config_endpoints(tmp_path: Path) -> None:
 
     from tests.unit.test_nav_loop import _bare_runtime
     from tests.unit.test_server import FakeRuntime
-    from waa.server import create_app
+    from wwr.server import create_app
 
     real = _bare_runtime(tmp_path)
     real._nav_dev_path = str(tmp_path / "nav_dev.json")

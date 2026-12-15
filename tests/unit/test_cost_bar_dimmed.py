@@ -20,9 +20,9 @@ from tests.unit.test_clocks import (
     make_tick,
     simulate_fp24_frames,
 )
-from waa.clock.cost_bar_clock import CostBarClock, classify_bar_strip, looks_like_cost_bar_strip
-from waa.domain.geometry import ViewportGeometry
-from waa.platform.capture_bus import cost_icon_white, extract_roi_tick
+from wwr.clock.cost_bar_clock import CostBarClock, classify_bar_strip, looks_like_cost_bar_strip
+from wwr.domain.geometry import ViewportGeometry
+from wwr.platform.capture_bus import cost_icon_white, extract_roi_tick
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "cost_bar"
 

@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from waa.perception.ocr_rapid import RapidOcrEngine
-from waa.perception.ocr_service import OcrService
+from wwr.perception.ocr_rapid import RapidOcrEngine
+from wwr.perception.ocr_service import OcrService
 
 FRAME = np.zeros((1080, 1920, 3), np.uint8)
 

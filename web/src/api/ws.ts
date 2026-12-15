@@ -1,11 +1,11 @@
-import type { WsConnectionStatus, WsServerMessage } from '../types/waa'
+import type { WsConnectionStatus, WsServerMessage } from '../types/wwr'
 
 export interface WsClientCallbacks {
   onStatus: (status: WsConnectionStatus) => void
   onMessage: (msg: WsServerMessage) => void
 }
 
-export class WaaWsClient {
+export class WwrWsClient {
   private ws: WebSocket | null = null
   private callbacks: WsClientCallbacks
   private reconnectTimer: number | null = null

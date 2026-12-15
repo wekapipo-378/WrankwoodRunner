@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { clearEvents, useWaaStore } from '../stores/waaStore'
+import { clearEvents, useWwrStore } from '../stores/wwrStore'
 import {
   actionKindLabel,
   baseFilename,
@@ -8,9 +8,9 @@ import {
   formatTimestamp,
   stripAxisExtension,
 } from '../utils/format'
-import type { AxisAction, RuntimeEventItem } from '../types/waa'
+import type { AxisAction, RuntimeEventItem } from '../types/wwr'
 
-const { events, axis } = useWaaStore()
+const { events, axis } = useWwrStore()
 const listRef = ref<HTMLDivElement | null>(null)
 
 interface FormattedLog {

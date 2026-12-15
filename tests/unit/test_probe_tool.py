@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tools.probe as probe
-from waa.perception.nav_detector import DetailInfo, MapNode, NavPage
+from wwr.perception.nav_detector import DetailInfo, MapNode, NavPage
 
 
 def _detail(**kw: object) -> NavPage:

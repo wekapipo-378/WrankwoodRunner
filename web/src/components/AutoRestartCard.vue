@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, type NavConfig } from '../api/client'
-import { pushToast } from '../stores/waaStore'
+import { pushToast } from '../stores/wwrStore'
 
 // 自动重开设置：存在 out/nav_dev.json，下次按「开始运行」才生效
 const cfg = ref<NavConfig>({ auto_restart: false, practice: true, leak_limit: 1, max_failures: 0 })

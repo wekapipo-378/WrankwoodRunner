@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from waa.engine.event_bus import EventBus
-from waa.engine.state_store import BattleStateStore
+from wwr.engine.event_bus import EventBus
+from wwr.engine.state_store import BattleStateStore
 
 
 def test_phase_listener_only_fires_on_change() -> None:
@@ -28,9 +28,9 @@ def test_phase_listener_error_does_not_break_set_phase() -> None:
 
 
 def test_runtime_publishes_phase_events() -> None:
-    from waa.engine.runtime import WaaRuntime
+    from wwr.engine.runtime import WwrRuntime
 
-    rt = WaaRuntime.__new__(WaaRuntime)
+    rt = WwrRuntime.__new__(WwrRuntime)
     rt._event_bus = EventBus()
     rt._state_store = BattleStateStore()
     got: list[str] = []

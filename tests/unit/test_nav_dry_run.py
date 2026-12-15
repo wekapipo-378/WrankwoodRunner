@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 import tools.nav_dry_run as dr
-from waa.engine.nav_policy import Target
-from waa.perception import OcrService
-from waa.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
+from wwr.engine.nav_policy import Target
+from wwr.perception import OcrService
+from wwr.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
 
 SHOTS = Path(__file__).resolve().parents[2] / "out" / "nav_shots"
 T = Target("1-7", "暴君")

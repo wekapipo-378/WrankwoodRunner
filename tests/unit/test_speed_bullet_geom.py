@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from waa.perception.hud_detector import read_speed_roi_geom
+from wwr.perception.hud_detector import read_speed_roi_geom
 
 HUD = Path(__file__).resolve().parents[1] / "fixtures" / "hud"
 

@@ -4,10 +4,10 @@
 UTF-8 中文都会让 cmd 拆错行。所以批处理脚本只做纯 ASCII 入口，真实构建逻辑放在这里。
 
 构建产物：
-  - WrankwoodRunner.exe（主服务，入口 waa/cli.py，内置 web/dist 静态前端、waa/templates、waa/resources）
+  - WrankwoodRunner.exe（主服务，入口 wwr/cli.py，内置 web/dist 静态前端、wwr/templates、wwr/resources）
 
 缓存说明：
-  - 头像模板缓存已改用 SHA-256 内容指纹校验（waa/resources/manager.py），
+  - 头像模板缓存已改用 SHA-256 内容指纹校验（wwr/resources/manager.py），
     不再需要旧版的 os.utime 时间戳还原 hack。
 
 用法：
@@ -67,11 +67,11 @@ HIDDEN_IMPORTS: tuple[str, ...] = (
 
 
 def app_version() -> str:
-    """从 waa/__init__.py 读版本号，产物目录跟着它走。"""
-    text = (ROOT / "waa" / "__init__.py").read_text(encoding="utf-8")
+    """从 wwr/__init__.py 读版本号，产物目录跟着它走。"""
+    text = (ROOT / "wwr" / "__init__.py").read_text(encoding="utf-8")
     m = re.search(r'__version__\s*=\s*"([^"]+)"', text)
     if not m:
-        raise SystemExit("读不到 waa/__init__.py 里的 __version__")
+        raise SystemExit("读不到 wwr/__init__.py 里的 __version__")
     return m.group(1)
 
 
@@ -125,8 +125,8 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
     ]
 
     data_specs: list[tuple[Path, str]] = [
-        (ROOT / "waa" / "resources", "waa/resources"),
-        (ROOT / "waa" / "templates", "waa/templates"),
+        (ROOT / "wwr" / "resources", "wwr/resources"),
+        (ROOT / "wwr" / "templates", "wwr/templates"),
     ]
     if include_web_dist and WEB_DIST.exists():
         data_specs.append((WEB_DIST, "web/dist"))
@@ -138,7 +138,7 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
     for mod in HIDDEN_IMPORTS:
         main_cmd.extend(["--hidden-import", mod])
 
-    main_cmd.append("waa/cli.py")
+    main_cmd.append("wwr/cli.py")
     run(main_cmd)
     return out
 

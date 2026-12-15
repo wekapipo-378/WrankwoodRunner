@@ -1,4 +1,4 @@
-"""Unit tests for waa.io (json_store, xlsx_adapter, run_recorder)."""
+"""Unit tests for wwr.io (json_store, xlsx_adapter, run_recorder)."""
 
 from __future__ import annotations
 
@@ -14,29 +14,29 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from waa.domain.axis import (
+from wwr.domain.axis import (
     AxisAction,
     AxisDocument,
     AxisMeta,
     AxisSettings,
     LeadMsConfig,
 )
-from waa.domain.events import RuntimeEvent
-from waa.domain.state import ActionRuntimeResult, ClockSnapshot
-from waa.io import (
+from wwr.domain.events import RuntimeEvent
+from wwr.domain.state import ActionRuntimeResult, ClockSnapshot
+from wwr.io import (
     CLOCK_FIELDS,
     PAUSE_FIELDS,
     AxisFormatError,
     RunRecorder,
     build_ai_conversion_prompt,
     export_report_xlsx,
-    import_waa_xlsx,
+    import_wwr_xlsx,
     list_axis_files,
     load_axis_json,
     parse_axis_json,
     save_axis_json,
 )
-from waa.paths import app_root
+from wwr.paths import app_root
 
 # ---------------------------------------------------------------------------
 # json_store
@@ -180,11 +180,11 @@ def test_build_ai_conversion_prompt_contains_valid_example() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_import_real_waa_template_xlsx() -> None:
-    template_path = os.path.join(app_root(), "waa", "templates", "WWR_标准模板.xlsx")
+def test_import_real_wwr_template_xlsx() -> None:
+    template_path = os.path.join(app_root(), "wwr", "templates", "WWR_标准模板.xlsx")
     assert os.path.exists(template_path), f"Missing template: {template_path}"
 
-    doc, warnings = import_waa_xlsx(template_path)
+    doc, warnings = import_wwr_xlsx(template_path)
     # Standard template uses bare numbers 4 / 5 for 1x/2x lead_ms -> 2 mild conversion hints
     assert len(warnings) == 2
     assert all("换算为" in w and "ms" in w for w in warnings)
@@ -236,7 +236,7 @@ def test_import_xlsx_zero_rate_missing_deploy_fields_and_lead_hints(tmp_path: Pa
     wb.save(xlsx_path)
     wb.close()
 
-    doc, warnings = import_waa_xlsx(str(xlsx_path))
+    doc, warnings = import_wwr_xlsx(str(xlsx_path))
 
     # 0% cost rate is preserved in settings with explicit warning
     assert doc.settings.cost_rates == [100.0, 0.0]
@@ -305,7 +305,7 @@ def test_import_synthetic_xlsx_multi_actions_and_formula_warning(tmp_path: Path)
     wb.save(xlsx_path)
     wb.close()
 
-    doc, warnings = import_waa_xlsx(str(xlsx_path))
+    doc, warnings = import_wwr_xlsx(str(xlsx_path))
     assert doc.meta.stage_code == "4-10"
     assert doc.settings.cost_rates == [100.0, 50.0]
     assert doc.settings.negative_cost == "on"
@@ -343,7 +343,7 @@ def test_import_synthetic_xlsx_multi_actions_and_formula_warning(tmp_path: Path)
 
 def test_export_report_xlsx(tmp_path: Path) -> None:
     doc = AxisDocument(
-        meta=AxisMeta(name="测试战报", stage_code="1-7", author="WAA"),
+        meta=AxisMeta(name="测试战报", stage_code="1-7", author="WWR"),
         actions=[
             AxisAction(id="a1", frame=30, kind="deploy", unit="桃金娘", pos="D4", dir="right", note="首发"),
             AxisAction(id="a2", frame=120, frame_end=150, kind="skill", unit="桃金娘", note="技能"),
@@ -393,7 +393,7 @@ def test_export_report_xlsx(tmp_path: Path) -> None:
 
 
 def test_xlsx_adapter_forbids_win32com() -> None:
-    src = Path(app_root(), "waa", "io", "xlsx_adapter.py").read_text(encoding="utf-8")
+    src = Path(app_root(), "wwr", "io", "xlsx_adapter.py").read_text(encoding="utf-8")
     assert "import win32com" not in src
     assert "from win32com" not in src
 

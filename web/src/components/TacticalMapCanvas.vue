@@ -5,11 +5,11 @@ import {
   assignTileToSelectedAction,
   fetchMap,
   pushToast,
-  useWaaStore,
-} from '../stores/waaStore'
-import type { DeployedUnit, MapTile } from '../types/waa'
+  useWwrStore,
+} from '../stores/wwrStore'
+import type { DeployedUnit, MapTile } from '../types/wwr'
 
-const { axis, mapData, mapLoading, mapError, runtime, selectedAction } = useWaaStore()
+const { axis, mapData, mapLoading, mapError, runtime, selectedAction } = useWwrStore()
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)

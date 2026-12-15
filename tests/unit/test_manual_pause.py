@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from waa.domain.axis import AxisAction, AxisDocument, AxisSettings
-from waa.domain.state import ClockSnapshot, HudSnapshot
-from waa.engine.event_bus import EventBus
-from waa.engine.primitives import VK_ESCAPE, ActionPrimitives
-from waa.engine.runtime import WaaRuntime
-from waa.engine.scheduler import AxisScheduler
-from waa.engine.state_store import BattleStateStore
+from wwr.domain.axis import AxisAction, AxisDocument, AxisSettings
+from wwr.domain.state import ClockSnapshot, HudSnapshot
+from wwr.engine.event_bus import EventBus
+from wwr.engine.primitives import VK_ESCAPE, ActionPrimitives
+from wwr.engine.runtime import WwrRuntime
+from wwr.engine.scheduler import AxisScheduler
+from wwr.engine.state_store import BattleStateStore
 
 KEY_DELAY_S = 0.07  # 实机 Esc 从按下到游戏停住约 65~80 毫秒
 
@@ -271,7 +271,7 @@ def test_f5_records_the_frame_the_game_stopped_on(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch, axis_running: bool, bench: Callable[..., Bench]
 ) -> None:
     b = bench()
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         touch=FakeTouch(),
         enable_hotkeys=False,
@@ -287,7 +287,7 @@ def test_f5_records_the_frame_the_game_stopped_on(
         if axis_running:
             b.start("等待目标帧")
             rt._scheduler = b.sched
-            monkeypatch.setattr(WaaRuntime, "is_running", property(lambda _self: True))
+            monkeypatch.setattr(WwrRuntime, "is_running", property(lambda _self: True))
         _action, frame = rt.mark_current_frame()
         assert b.game.running is False
         assert _stays(b, running=False, for_s=0.3)

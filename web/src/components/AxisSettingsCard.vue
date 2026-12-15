@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { fetchMap, scheduleAxisSync, useWaaStore } from '../stores/waaStore'
+import { fetchMap, scheduleAxisSync, useWwrStore } from '../stores/wwrStore'
 import { CLOCK_MODE_OPTIONS } from '../utils/format'
 
-const { axis, mapData, mapLoading } = useWaaStore()
+const { axis, mapData, mapLoading } = useWwrStore()
 
 const costRatesText = ref(axis.value.settings.cost_rates.join(', '))
 

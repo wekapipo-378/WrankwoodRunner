@@ -11,7 +11,7 @@ import pytest
 
 import tools.nav_snap as nav_snap
 from tools.nav_snap import SnapError
-from waa.platform import CaptureBus
+from wwr.platform import CaptureBus
 
 WHEN = datetime(2026, 12, 2, 15, 30, 0, 123456)
 

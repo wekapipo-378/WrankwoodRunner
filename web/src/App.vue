@@ -14,18 +14,18 @@ import CalibrateAndBindCard from './components/CalibrateAndBindCard.vue'
 import SystemTabPanel from './components/SystemTabPanel.vue'
 import {
   dismissToast,
-  disposeWaaStore,
-  initWaaStore,
+  disposeWwrStore,
+  initWwrStore,
   saveCurrentAxis,
-  useWaaStore,
-} from './stores/waaStore'
+  useWwrStore,
+} from './stores/wwrStore'
 
 type TabId = 'execute' | 'axis' | 'settings'
 
 const activeTab = ref<TabId>('execute')
 const showMap = ref(false)
 
-const { health, wsStatus, busy, dirty, syncPending, runtime, toasts } = useWaaStore()
+const { health, wsStatus, busy, dirty, syncPending, runtime, toasts } = useWwrStore()
 
 const wsIndicator = computed(() => {
   if (wsStatus.value === 'open') {
@@ -71,13 +71,13 @@ function toastDotClass(level: 'info' | 'success' | 'warn' | 'error'): string {
 }
 
 onMounted(() => {
-  initWaaStore()
+  initWwrStore()
   window.addEventListener('keydown', onKeyDown)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
-  disposeWaaStore()
+  disposeWwrStore()
 })
 </script>
 

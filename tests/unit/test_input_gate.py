@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from waa.platform.input_gate import InputGate, InputGateClosed
+from wwr.platform.input_gate import InputGate, InputGateClosed
 
 
 class _Raw:

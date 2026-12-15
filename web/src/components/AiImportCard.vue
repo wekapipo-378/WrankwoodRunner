@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ApiError, api } from '../api/client'
-import { applyLoadedAxis, pushToast } from '../stores/waaStore'
+import { applyLoadedAxis, pushToast } from '../stores/wwrStore'
 
 const emit = defineEmits<{
   loaded: []

@@ -1,4 +1,4 @@
-"""Pure unit tests for WAA v2 low-level platform primitives.
+"""Pure unit tests for WWR v2 low-level platform primitives.
 
 All OS input injection, UAC elevation, browser launch, and hotkey registration
 calls are mocked or run conflict-free so tests never emit real mouse/keyboard
@@ -17,7 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from waa.platform import browser, dpi, hotkey, input_win32, timing, touch
+from wwr.platform import browser, dpi, hotkey, input_win32, timing, touch
 
 # ---------------------------------------------------------------------------
 # dpi.py

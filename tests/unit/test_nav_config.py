@@ -8,16 +8,16 @@ from typing import Any
 
 import pytest
 
-from waa.domain.axis import AxisDocument, AxisMeta
-from waa.engine import WaaRuntime
-from waa.engine.nav_config import (
+from wwr.domain.axis import AxisDocument, AxisMeta
+from wwr.engine import WwrRuntime
+from wwr.engine.nav_config import (
     NavConfig,
     NavConfigError,
     check_auto_restart,
     load_levels,
     read_nav_config,
 )
-from waa.engine.nav_policy import Target, TargetError
+from wwr.engine.nav_policy import Target, TargetError
 
 LEVELS = [
     {"code": "1-7", "stageId": "main_01-07", "name": "暴君"},
@@ -132,8 +132,8 @@ class _FakeBus:
     hwnd = 1
 
 
-def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[WaaRuntime, list[int]]:
-    rt = WaaRuntime(
+def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[WwrRuntime, list[int]]:
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -173,7 +173,7 @@ def test_max_failures_defaults_to_zero_and_parses() -> None:
     import pathlib
     import tempfile
 
-    from waa.engine.nav_config import parse_nav_config, write_nav_config
+    from wwr.engine.nav_config import parse_nav_config, write_nav_config
 
     cfg = parse_nav_config({"auto_restart": True})
     assert cfg.max_failures == 0

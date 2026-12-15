@@ -25,9 +25,9 @@
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe -m ruff check waa tests tools
-.venv\Scripts\python.exe -m waa.cli --selftest
-.venv\Scripts\python.exe -m waa.cli --no-admin --no-frame-window   # 离线编辑
+.venv\Scripts\python.exe -m ruff check wwr tests tools
+.venv\Scripts\python.exe -m wwr.cli --selftest
+.venv\Scripts\python.exe -m wwr.cli --no-admin --no-frame-window   # 离线编辑
 ```
 
 - 动了 `web/`：在 `web` 里跑 `npm run typecheck`、`npm run build`。打包：`build_exe.bat --build-web`。
@@ -40,14 +40,14 @@
 
 | 位置 | 作用 |
 |---|---|
-| `waa/cli.py` | 启动入口 |
-| `waa/domain/` | 轴的数据结构、`when` 条件求值 |
-| `waa/io/` | 轴 JSON 读写、xlsx 导入导出、运行记录 |
-| `waa/platform/` | 窗口、抓屏总线 `CaptureBus`、触控和鼠标键盘、热键 |
-| `waa/perception/` | 识别：战斗 HUD、卡牌、编队页、地图投影、菜单画面 `nav_detector.py` |
-| `waa/clock/` | 帧时钟（费用条 / 暂停键 / 混合）、开局抢暂停 `entry_pause.py`、回费模型 `cost_model.py` |
-| `waa/engine/` | `runtime.py` 总管、`scheduler.py` 按轴执行、`primitives.py` 暂停 / 过帧 / 部署 / 技能 / 撤退、`verifier.py` 判成败 |
-| `waa/server/`、`web/` | 后端接口、前端网页 |
+| `wwr/cli.py` | 启动入口 |
+| `wwr/domain/` | 轴的数据结构、`when` 条件求值 |
+| `wwr/io/` | 轴 JSON 读写、xlsx 导入导出、运行记录 |
+| `wwr/platform/` | 窗口、抓屏总线 `CaptureBus`、触控和鼠标键盘、热键 |
+| `wwr/perception/` | 识别：战斗 HUD、卡牌、编队页、地图投影、菜单画面 `nav_detector.py` |
+| `wwr/clock/` | 帧时钟（费用条 / 暂停键 / 混合）、开局抢暂停 `entry_pause.py`、回费模型 `cost_model.py` |
+| `wwr/engine/` | `runtime.py` 总管、`scheduler.py` 按轴执行、`primitives.py` 暂停 / 过帧 / 部署 / 技能 / 撤退、`verifier.py` 判成败 |
+| `wwr/server/`、`web/` | 后端接口、前端网页 |
 | `tools/nav_*.py` | 自动重开的截图、看画面、裁模板、空跑工具；`nav_click.py` 会真点游戏 |
 | `tests/` | pytest |
 

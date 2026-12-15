@@ -12,10 +12,10 @@ import numpy as np
 import pytest
 
 import tools.nav_look as nav_look
-from waa.perception import HudDetector, OcrService
-from waa.perception import nav_detector as nd
-from waa.perception.nav_detector import DetailInfo, NavDetector
-from waa.platform import CaptureBus
+from wwr.perception import HudDetector, OcrService
+from wwr.perception import nav_detector as nd
+from wwr.perception.nav_detector import DetailInfo, NavDetector
+from wwr.platform import CaptureBus
 
 SHOTS = Path(__file__).resolve().parents[2] / "out" / "nav_shots"
 VIDEO = SHOTS / "V1.mp4"
@@ -521,7 +521,7 @@ def test_identify_card_full_uses_global_best(monkeypatch: pytest.MonkeyPatch) ->
     """录轴用全库匹配：不该被 scope 里最像的另一个人带偏（伊内丝→明椒 的教训）。"""
     import numpy as np
 
-    from waa.perception.card_detector import CardDetector
+    from wwr.perception.card_detector import CardDetector
 
     det = CardDetector()
     monkeypatch.setattr(

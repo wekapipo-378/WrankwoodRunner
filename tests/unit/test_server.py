@@ -1,4 +1,4 @@
-"""Unit tests for WAA v2 FastAPI server, WsHub, and static frontend hosting."""
+"""Unit tests for WWR v2 FastAPI server, WsHub, and static frontend hosting."""
 
 from __future__ import annotations
 
@@ -11,16 +11,16 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-import waa
-from waa.domain.axis import AxisAction, AxisDocument, AxisMeta, ClockMode
-from waa.engine.event_bus import EventBus
-from waa.io import load_axis_json, parse_axis_json, save_axis_json
-from waa.paths import app_root
-from waa.server import create_app
+import wwr
+from wwr.domain.axis import AxisAction, AxisDocument, AxisMeta, ClockMode
+from wwr.engine.event_bus import EventBus
+from wwr.io import load_axis_json, parse_axis_json, save_axis_json
+from wwr.paths import app_root
+from wwr.server import create_app
 
 
 class FakeRuntime:
-    """In-memory test double implementing the WaaRuntime interface for server tests."""
+    """In-memory test double implementing the WwrRuntime interface for server tests."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.tmp_path = tmp_path
@@ -324,7 +324,7 @@ def test_health_state_frame_and_axes_crud(tmp_path: Path) -> None:
         assert r.status_code == 200
         body = r.json()
         assert body["ok"] is True
-        assert body["version"] == waa.__version__
+        assert body["version"] == wwr.__version__
         assert isinstance(body["admin"], bool)
 
         r = client.get("/api/frame")
@@ -624,26 +624,26 @@ def test_static_frontend_hosting_present_and_missing(tmp_path: Path) -> None:
     assets = dist / "assets"
     assets.mkdir(parents=True)
     (dist / "index.html").write_text(
-        "<!doctype html><html><body><h1>WAA v2 SPA</h1></body></html>",
+        "<!doctype html><html><body><h1>WWR v2 SPA</h1></body></html>",
         encoding="utf-8",
     )
-    (assets / "bundle.js").write_text("console.log('waa-v2');", encoding="utf-8")
+    (assets / "bundle.js").write_text("console.log('wwr-v2');", encoding="utf-8")
 
     app_static = create_app(runtime=rt, static_dir=str(dist))
     with TestClient(app_static) as client:
         r = client.get("/")
         assert r.status_code == 200
         assert "text/html" in r.headers["content-type"]
-        assert "WAA v2 SPA" in r.text
+        assert "WWR v2 SPA" in r.text
 
         r = client.get("/assets/bundle.js")
         assert r.status_code == 200
-        assert "waa-v2" in r.text
+        assert "wwr-v2" in r.text
 
         # SPA client-side route falls back to index.html
         r = client.get("/editor/1-7")
         assert r.status_code == 200
-        assert "WAA v2 SPA" in r.text
+        assert "WWR v2 SPA" in r.text
 
         # Unknown /api/* path must still 404 (not return index.html)
         r = client.get("/api/does-not-exist")

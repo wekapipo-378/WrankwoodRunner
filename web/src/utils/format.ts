@@ -1,4 +1,4 @@
-import type { ActionKind, AxisDocument, AxisAction, ClockMode, Direction } from '../types/waa'
+import type { ActionKind, AxisDocument, AxisAction, ClockMode, Direction } from '../types/wwr'
 
 export function frameToTimecode(frame: number | null | undefined, fps = 30): string {
   if (frame == null || !Number.isFinite(frame)) return '00:00:00'

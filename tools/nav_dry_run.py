@@ -20,16 +20,16 @@ from typing import Any, TextIO
 
 import numpy as np
 
-# 必须放在最前：借用别处的 Python 时，它可能装着另一份 waa，不能导到那一份去。
+# 必须放在最前：借用别处的 Python 时，它可能装着另一份 wwr，不能导到那一份去。
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path[:1]:
     sys.path.insert(0, str(ROOT))
 
 from tools.nav_look import BLOCKER_TEXT, HUD_TEXT, KIND_TEXT  # noqa: E402
 from tools.nav_snap import SnapError, save_png, shot_name  # noqa: E402
-from waa.engine.nav_config import load_levels  # noqa: E402
-from waa.engine.nav_loop import capture_problem  # noqa: E402
-from waa.engine.nav_policy import (  # noqa: E402
+from wwr.engine.nav_config import load_levels  # noqa: E402
+from wwr.engine.nav_loop import capture_problem  # noqa: E402
+from wwr.engine.nav_policy import (  # noqa: E402
     Confirmer,
     Decision,
     RoundTracker,
@@ -40,9 +40,9 @@ from waa.engine.nav_policy import (  # noqa: E402
     missing_glyph_text,
     resolve_target,
 )
-from waa.perception import OcrService  # noqa: E402
-from waa.perception.nav_detector import NavDetector, NavPage, OcrLines  # noqa: E402
-from waa.platform import (  # noqa: E402
+from wwr.perception import OcrService  # noqa: E402
+from wwr.perception.nav_detector import NavDetector, NavPage, OcrLines  # noqa: E402
+from wwr.platform import (  # noqa: E402
     CaptureBus,
     GlobalHotkeyManager,
     client_rect,
@@ -50,7 +50,7 @@ from waa.platform import (  # noqa: E402
     find_game_window,
     is_foreground,
 )
-from waa.resources.manager import LEVELS_PATH  # noqa: E402
+from wwr.resources.manager import LEVELS_PATH  # noqa: E402
 
 STOP_HOTKEY = "F8"
 RUNS_DIR = ROOT / "out" / "nav_runs"

@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-import waa.engine.runtime as runtime_mod
-from waa.engine.runtime import WaaRuntime
-from waa.ui.frame_overlay import (
+import wwr.engine.runtime as runtime_mod
+from wwr.engine.runtime import WwrRuntime
+from wwr.ui.frame_overlay import (
     CORNERS,
     GWL_EXSTYLE,
     MARGIN_PX,
@@ -24,7 +24,7 @@ from waa.ui.frame_overlay import (
     FrameOverlayConfig,
 )
 
-TITLE = "waa-overlay-click-through-test"
+TITLE = "wwr-overlay-click-through-test"
 AREA = (100, 60, 900, 600)  # 假装游戏窗口在这：左、上、宽、高
 
 
@@ -119,7 +119,7 @@ def test_runtime_builds_it_once_even_when_turned_off(
         return built[-1]
 
     monkeypatch.setattr(runtime_mod, "FrameOverlay", build)
-    rt = object.__new__(WaaRuntime)
+    rt = object.__new__(WwrRuntime)
     rt._overlay = None
     rt._overlay_cfg = FrameOverlayConfig(enabled=False)
     rt._overlay_path = str(tmp_path / "frame_overlay.json")

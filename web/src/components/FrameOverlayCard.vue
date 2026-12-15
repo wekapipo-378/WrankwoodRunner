@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 
 import { api, type FrameOverlayConfig } from '../api/client'
-import { pushToast } from '../stores/waaStore'
+import { pushToast } from '../stores/wwrStore'
 
 // 帧数浮窗：显示开关、字号、透明度、四项信息开关、贴在哪个角（F7 也能开关）
 const cfg = ref<FrameOverlayConfig>({

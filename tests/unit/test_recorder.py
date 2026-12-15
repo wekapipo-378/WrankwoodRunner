@@ -3,7 +3,7 @@
 - CardDetector.identify_card_at
 - LowLevelInputListener event filtering & offline feed_event
 - AxisRecorder state machine (deploy/cancel/skill/retreat/out-of-bounds)
-- WaaRuntime start_recording / record_op / stop_recording integration
+- WwrRuntime start_recording / record_op / stop_recording integration
 """
 
 from __future__ import annotations
@@ -17,18 +17,18 @@ import cv2
 import numpy as np
 import pytest
 
-from waa.domain.axis import AxisAction
-from waa.domain.geometry import ViewportGeometry
-from waa.domain.state import ClockSnapshot, FramePacket, HudSnapshot, OcrSnapshot, RoiTick
-from waa.engine import AxisRecorder, BattleStateStore, WaaRuntime
-from waa.perception.card_detector import (
+from wwr.domain.axis import AxisAction
+from wwr.domain.geometry import ViewportGeometry
+from wwr.domain.state import ClockSnapshot, FramePacket, HudSnapshot, OcrSnapshot, RoiTick
+from wwr.engine import AxisRecorder, BattleStateStore, WwrRuntime
+from wwr.perception.card_detector import (
     FLAG_TEMPLATE_PATH,
     OPER_AVATAR_MOVE,
     OPER_CLICK_MOVE,
     CardDetector,
 )
-from waa.perception.map_projector import MapProjector
-from waa.platform.input_listener import (
+from wwr.perception.map_projector import MapProjector
+from wwr.platform.input_listener import (
     LLKHF_INJECTED,
     LLMHF_INJECTED,
     VK_E,
@@ -458,9 +458,9 @@ class TestAxisRecorderStateMachine:
 
 
 # ---------------------------------------------------------------------------
-# 5. WaaRuntime recording integration tests
+# 5. WwrRuntime recording integration tests
 # ---------------------------------------------------------------------------
-class TestWaaRuntimeRecordingIntegration:
+class TestWwrRuntimeRecordingIntegration:
     def test_full_recording_lifecycle_and_events(self, tmp_path: Path) -> None:
         levels_file = tmp_path / "levels.json"
         levels_file.write_text(json.dumps([_make_sample_level("1-7")]), encoding="utf-8")
@@ -473,7 +473,7 @@ class TestWaaRuntimeRecordingIntegration:
         det.bind_custom_template("桃金娘", pat_myrtle)
         listener = LowLevelInputListener(install_hooks=False)
 
-        rt = WaaRuntime(
+        rt = WwrRuntime(
             axes_dir=str(tmp_path / "axes"),
             levels_path=str(levels_file),
             capture_bus=bus,  # type: ignore[arg-type]
@@ -553,7 +553,7 @@ class TestWaaRuntimeRecordingIntegration:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         listener = LowLevelInputListener(install_hooks=False)
-        rt = WaaRuntime(
+        rt = WwrRuntime(
             axes_dir=str(tmp_path / "axes"),
             input_listener=listener,
             enable_hotkeys=False,
@@ -567,6 +567,6 @@ class TestWaaRuntimeRecordingIntegration:
         assert rt.is_recording is False
 
         # Reject start_recording while axis is running
-        monkeypatch.setattr(WaaRuntime, "is_running", property(lambda _self: True))
+        monkeypatch.setattr(WwrRuntime, "is_running", property(lambda _self: True))
         with pytest.raises(RuntimeError, match="轴正在运行中"):
             rt.start_recording()

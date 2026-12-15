@@ -16,12 +16,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# 必须放在最前：借用别处的 Python 时，它可能装着另一份 waa，不能导到那一份去。
+# 必须放在最前：借用别处的 Python 时，它可能装着另一份 wwr，不能导到那一份去。
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path[:1]:
     sys.path.insert(0, str(ROOT))
 
-from waa.platform import (  # noqa: E402
+from wwr.platform import (  # noqa: E402
     CaptureBus,
     GlobalHotkeyManager,
     client_rect,

@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from waa.domain.axis import AxisDocument, AxisMeta
-from waa.engine import WaaRuntime
-from waa.engine.nav_loop import NavLoop, RoundWatcher, capture_problem, judge_round
-from waa.perception.nav_detector import NavPage
+from wwr.domain.axis import AxisDocument, AxisMeta
+from wwr.engine import WwrRuntime
+from wwr.engine.nav_loop import NavLoop, RoundWatcher, capture_problem, judge_round
+from wwr.perception.nav_detector import NavPage
 
 # ---- 判结果：只有「离开战斗」且没按停止才算正常打完 ----
 
@@ -100,8 +100,8 @@ class _FakeBus:
         return None
 
 
-def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[WaaRuntime, list[Any]]:
-    rt = WaaRuntime(
+def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[WwrRuntime, list[Any]]:
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -132,7 +132,7 @@ def test_runtime_on_passes_leave_battle_normal(
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("waa.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert calls == [True]
@@ -163,8 +163,8 @@ def _alive_thread() -> tuple[threading.Thread, threading.Event]:
     return t, gate
 
 
-def _bare_runtime(tmp_path: Path) -> WaaRuntime:
-    return WaaRuntime(
+def _bare_runtime(tmp_path: Path) -> WwrRuntime:
+    return WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         enable_hotkeys=False,
         auto_discover_window=False,
@@ -228,7 +228,7 @@ def _run_worker(
     monkeypatch: pytest.MonkeyPatch,
     sch: _FakeWorkerScheduler,
     nav: NavLoop,
-    rt: WaaRuntime | None = None,
+    rt: WwrRuntime | None = None,
 ) -> list[str]:
     rt = rt or _bare_runtime(tmp_path)
     doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
@@ -236,8 +236,8 @@ def _run_worker(
     doc.settings.end_pause = False  # 开着的话启动就被拒绝，到不了这里
     order: list[str] = []
     monkeypatch.setattr(rt, "_finish_round", lambda *_a: order.append("finish"))
-    monkeypatch.setattr("waa.engine.runtime.start_session_log", lambda **_k: None)
-    monkeypatch.setattr("waa.engine.runtime.stop_session_log", lambda: None)
+    monkeypatch.setattr("wwr.engine.runtime.start_session_log", lambda **_k: None)
+    monkeypatch.setattr("wwr.engine.runtime.stop_session_log", lambda: None)
     orig = nav.finish_round
 
     def spy(reason: str | None) -> bool:
@@ -291,7 +291,7 @@ def test_runtime_on_builds_watcher(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("waa.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert rt._nav_loop is not None
@@ -533,7 +533,7 @@ def test_capture_problem_moved() -> None:
     assert "抓屏出错" in str(capture_problem(bus))  # type: ignore[arg-type]
 
 
-# ---- 5-5d：F8 立即退出整个 WAA，导航期 F5 / F6 不生效 ----
+# ---- 5-5d：F8 立即退出整个 WWR，导航期 F5 / F6 不生效 ----
 
 
 class _FakeHotkeys:
@@ -556,7 +556,7 @@ class _FakeHotkeys:
         pass
 
 
-def _with_hotkeys(rt: WaaRuntime, hk: _FakeHotkeys) -> None:
+def _with_hotkeys(rt: WwrRuntime, hk: _FakeHotkeys) -> None:
     rt._hotkey_manager = hk  # type: ignore[assignment]
     rt._start_hotkeys()
 
@@ -572,14 +572,14 @@ def test_hotkeys_are_f5_f7_f8(tmp_path: Path) -> None:
 
 def _nav_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hk: _FakeHotkeys
-) -> tuple[WaaRuntime, list[Any]]:
+) -> tuple[WwrRuntime, list[Any]]:
     rt, calls = _runtime(tmp_path, monkeypatch)
     (tmp_path / "nav_dev.json").write_text('{"auto_restart": true}', encoding="utf-8")
 
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("waa.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
     _with_hotkeys(rt, hk)
     return rt, calls
 
@@ -623,7 +623,7 @@ class _RawTouch:
 
 def test_f8_blocks_input_and_exits(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     raw = _RawTouch()
-    rt = WaaRuntime(
+    rt = WwrRuntime(
         axes_dir=str(tmp_path / "axes"),
         touch=raw,
         enable_hotkeys=False,
@@ -663,7 +663,7 @@ def test_worker_marks_battle_only_during_run(
 
 def _hotkey_runtime(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[WaaRuntime, list[str]]:
+) -> tuple[WwrRuntime, list[str]]:
     rt = _bare_runtime(tmp_path)
     hits: list[str] = []
     monkeypatch.setattr(rt, "mark_current_frame", lambda: hits.append("F5"))
@@ -692,7 +692,7 @@ def test_f5_blocked_only_while_clicking_pages(
     t.join(1)
 
 
-def _screen_in_battle(rt: WaaRuntime, monkeypatch: pytest.MonkeyPatch, on: bool) -> None:
+def _screen_in_battle(rt: WwrRuntime, monkeypatch: pytest.MonkeyPatch, on: bool) -> None:
     monkeypatch.setattr(rt._state_store, "clock", lambda: SimpleNamespace(in_battle=on))
 
 
@@ -795,7 +795,7 @@ class _HotScheduler(_FakeScheduler):
 
 def _running_nav(
     tmp_path: Path, *, with_scheduler: bool = True
-) -> tuple[WaaRuntime, NavLoop, _HotScheduler, threading.Event, threading.Thread]:
+) -> tuple[WwrRuntime, NavLoop, _HotScheduler, threading.Event, threading.Thread]:
     """自动重开在跑：with_scheduler=False 表示调度器已退出、正在等结算。"""
     rt = _bare_runtime(tmp_path)
     rt._doc = _doc()
@@ -926,7 +926,7 @@ def test_runtime_nav_remembers_stage(tmp_path: Path, monkeypatch: pytest.MonkeyP
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("waa.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert rt._nav_loop is not None
@@ -935,8 +935,8 @@ def test_runtime_nav_remembers_stage(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 # ---- 5-5g：自动重开从编队进图走新流程 ----
 
-from waa.engine.nav_loop import start_from_squad  # noqa: E402
-from waa.engine.nav_policy import Target  # noqa: E402
+from wwr.engine.nav_loop import start_from_squad  # noqa: E402
+from wwr.engine.nav_policy import Target  # noqa: E402
 
 SQUAD = NavPage("squad", squad_mode="practice")
 ORANGE = NavPage("squad", squad_mode="normal")
@@ -1157,7 +1157,7 @@ def test_stop_after_click_disarms() -> None:
 def _nav_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: Any, *, in_battle: bool = False
 ) -> tuple[NavLoop, _FakeWorkerScheduler, list[str]]:
-    from waa.engine.stage_nav import NavResult
+    from wwr.engine.stage_nav import NavResult
 
     rt = _bare_runtime(tmp_path)
     nav = _nav(_FakeWatcher("success"), target=Target("1-7", "暴君"))
@@ -1174,13 +1174,13 @@ def _nav_worker(
         rt, "_enter_battle_from_squad", lambda *_a, **_k: ran.append("old") or True
     )
     monkeypatch.setattr(
-        "waa.engine.runtime.start_from_squad",
+        "wwr.engine.runtime.start_from_squad",
         lambda *_a, **_k: ran.append("new") or NavResult(*result),
     )
     monkeypatch.setattr(rt, "_wait_battle_start", lambda *_a, **_k: True)
     monkeypatch.setattr(rt, "_finish_round", lambda *_a: None)
-    monkeypatch.setattr("waa.engine.runtime.start_session_log", lambda **_k: None)
-    monkeypatch.setattr("waa.engine.runtime.stop_session_log", lambda: None)
+    monkeypatch.setattr("wwr.engine.runtime.start_session_log", lambda **_k: None)
+    monkeypatch.setattr("wwr.engine.runtime.stop_session_log", lambda: None)
     clk = dataclasses.replace(rt._state_store.clock(), in_battle=in_battle)
     monkeypatch.setattr(rt._state_store, "clock", lambda: clk)
     doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
@@ -1194,7 +1194,7 @@ def _nav_worker(
 @pytest.fixture(autouse=True)
 def _game_in_foreground(monkeypatch: pytest.MonkeyPatch) -> None:
     """单元测试里没有真窗口：起跑要切前台，一律当成已经切好了。"""
-    monkeypatch.setattr("waa.engine.runtime.is_foreground", lambda _hwnd: True)
+    monkeypatch.setattr("wwr.engine.runtime.is_foreground", lambda _hwnd: True)
 
 
 def test_nav_worker_uses_new_squad_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1225,7 +1225,7 @@ def test_runtime_on_keeps_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     rt, _calls = _runtime(tmp_path, monkeypatch)
     (tmp_path / "nav_dev.json").write_text('{"auto_restart": true}', encoding="utf-8")
     monkeypatch.setattr(
-        "waa.engine.runtime.check_auto_restart", lambda *_a, **_k: Target("1-7", "暴君")
+        "wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: Target("1-7", "暴君")
     )
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
@@ -1259,9 +1259,9 @@ def test_after_click_polls_start_frame_fast() -> None:
 
 # ---- 5-6：判出失败后回编队，停在蓝色编队 ----
 
-from waa.engine.nav_loop import back_to_squad  # noqa: E402
-from waa.engine.nav_policy import RoundTracker  # noqa: E402
-from waa.perception.nav_detector import DetailInfo, MapNode  # noqa: E402
+from wwr.engine.nav_loop import back_to_squad  # noqa: E402
+from wwr.engine.nav_policy import RoundTracker  # noqa: E402
+from wwr.perception.nav_detector import DetailInfo, MapNode  # noqa: E402
 
 FAILED_P = NavPage("failed")
 SETTLE_P = NavPage("settle")
@@ -1409,7 +1409,7 @@ def _trip_worker(
     result: tuple[bool, str, str] = (True, "on_squad", "已到蓝色演习编队"),
     reason: str = "out_of_battle",
 ) -> tuple[NavLoop, list[str], list[Any]]:
-    from waa.engine.stage_nav import NavResult
+    from wwr.engine.stage_nav import NavResult
 
     nav = _nav(_FakeWatcher(outcome), target=Target("1-7", "暴君"))
     trips: list[Any] = []
@@ -1418,7 +1418,7 @@ def _trip_worker(
         trips.append(k.get("tracker"))
         return NavResult(*result)
 
-    monkeypatch.setattr("waa.engine.runtime.back_to_squad", fake)
+    monkeypatch.setattr("wwr.engine.runtime.back_to_squad", fake)
     rt = _bare_runtime(tmp_path)
     nexts: list[str] = []
     monkeypatch.setattr(rt, "_next_round", lambda *_a, **_k: nexts.append("next") and None)
@@ -1487,10 +1487,10 @@ def _loop_worker(
     squads: list[tuple[bool, str, str]] | None = None,
     during: dict[int, Any] | None = None,
     trip: Any = None,
-    rt: WaaRuntime | None = None,
-) -> tuple[WaaRuntime, NavLoop, list[str], list[Any], list[_FakeWatcher]]:
+    rt: WwrRuntime | None = None,
+) -> tuple[WwrRuntime, NavLoop, list[str], list[Any], list[_FakeWatcher]]:
     """一直跑到停：每把的结果按 ``outcomes``，编队点开始的结果按 ``squads``（缺省都成功）。"""
-    from waa.engine.stage_nav import NavResult
+    from wwr.engine.stage_nav import NavResult
 
     rt = rt or _bare_runtime(tmp_path)
     doc = _doc()
@@ -1526,17 +1526,17 @@ def _loop_worker(
         log.append("prepare")
         return _RoundSch(str(n), log, during.get(n)), object(), object(), None
 
-    monkeypatch.setattr("waa.engine.runtime.start_from_squad", fake_squad)
-    monkeypatch.setattr("waa.engine.runtime.back_to_squad", fake_trip)
-    monkeypatch.setattr("waa.engine.runtime.RoundWatcher", lambda *_a, **_k: next(made))
+    monkeypatch.setattr("wwr.engine.runtime.start_from_squad", fake_squad)
+    monkeypatch.setattr("wwr.engine.runtime.back_to_squad", fake_trip)
+    monkeypatch.setattr("wwr.engine.runtime.RoundWatcher", lambda *_a, **_k: next(made))
     monkeypatch.setattr(rt, "_prepare_round", fake_prepare)
     monkeypatch.setattr(rt, "_wait_battle_start", lambda *_a, **_k: True)
     monkeypatch.setattr(rt, "_finish_round", lambda *_a: log.append("finish"))
     monkeypatch.setattr(type(rt._clock_pump), "capture_bus", property(lambda _s: _FakeBus()))
     monkeypatch.setattr(
-        "waa.engine.runtime.start_session_log", lambda **_k: log.append("log_start")
+        "wwr.engine.runtime.start_session_log", lambda **_k: log.append("log_start")
     )
-    monkeypatch.setattr("waa.engine.runtime.stop_session_log", lambda: log.append("log_stop"))
+    monkeypatch.setattr("wwr.engine.runtime.stop_session_log", lambda: log.append("log_stop"))
     rt._run_worker(  # type: ignore[arg-type]
         _RoundSch("1", log, during.get(1)), object(), doc, None, object(), None, nav
     )
@@ -1547,7 +1547,7 @@ def _loop_worker(
 def test_loop_failed_then_success_plays_two_rounds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from waa.domain.state import DeployedUnit
+    from wwr.domain.state import DeployedUnit
 
     rt = _bare_runtime(tmp_path)
     edited = _doc()
@@ -1685,12 +1685,12 @@ def test_prepare_round_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(pump, "switch_clock", lambda *_a, **_k: order.append("switch_clock"))
     monkeypatch.setattr(rt._card_detector, "preload", lambda **_k: order.append("preload"))
     monkeypatch.setattr(rt, "_ensure_touch", lambda: object())
-    monkeypatch.setattr("waa.engine.runtime.ActionPrimitives", _Prim)
+    monkeypatch.setattr("wwr.engine.runtime.ActionPrimitives", _Prim)
     monkeypatch.setattr(
-        "waa.engine.runtime.RunRecorder",
+        "wwr.engine.runtime.RunRecorder",
         lambda: order.append("recorder") or SimpleNamespace(record_event=lambda *_a, **_k: None),
     )
-    monkeypatch.setattr("waa.engine.runtime.AxisScheduler", make_scheduler)
+    monkeypatch.setattr("wwr.engine.runtime.AxisScheduler", make_scheduler)
     monkeypatch.setattr(
         pump,
         "set_entry_pause",
@@ -1706,8 +1706,8 @@ def test_prepare_round_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_walk_to_squad_rejects_failed_page(tmp_path: Path) -> None:
-    from waa.engine.nav_policy import Target
-    from waa.perception.nav_detector import NavPage
+    from wwr.engine.nav_policy import Target
+    from wwr.perception.nav_detector import NavPage
 
     rt = _bare_runtime(tmp_path)
     nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
@@ -1723,8 +1723,8 @@ def test_walk_to_squad_rejects_failed_page(tmp_path: Path) -> None:
 
 
 def test_walk_to_squad_passes_when_already_on_squad(tmp_path: Path) -> None:
-    from waa.engine.nav_policy import Target
-    from waa.perception.nav_detector import NavPage
+    from wwr.engine.nav_policy import Target
+    from wwr.perception.nav_detector import NavPage
 
     rt = _bare_runtime(tmp_path)
     nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
@@ -1739,9 +1739,9 @@ def test_walk_to_squad_passes_when_already_on_squad(tmp_path: Path) -> None:
 
 
 def test_walk_to_squad_walks_from_map(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from waa.engine.nav_policy import Target
-    from waa.engine.stage_nav import NavResult
-    from waa.perception.nav_detector import MapNode, NavPage
+    from wwr.engine.nav_policy import Target
+    from wwr.engine.stage_nav import NavResult
+    from wwr.perception.nav_detector import MapNode, NavPage
 
     called: list[tuple[Any, ...]] = []
 
@@ -1749,7 +1749,7 @@ def test_walk_to_squad_walks_from_map(tmp_path: Path, monkeypatch: pytest.Monkey
         called.append(a)
         return NavResult(True, "on_squad", "到「蓝色演习编队」了")
 
-    monkeypatch.setattr("waa.engine.runtime.run_flow", fake_flow)
+    monkeypatch.setattr("wwr.engine.runtime.run_flow", fake_flow)
     rt = _bare_runtime(tmp_path)
     nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
     got = rt._walk_to_squad(
@@ -1765,8 +1765,8 @@ def test_walk_to_squad_walks_from_map(tmp_path: Path, monkeypatch: pytest.Monkey
 
 def test_input_hook_records_rows(tmp_path: Path) -> None:
     """每发一次输入记一行：调用名、坐标、语义、当时的帧号和速度。"""
-    from waa.io import RunRecorder
-    from waa.platform.input_gate import note_next_input, set_input_hook
+    from wwr.io import RunRecorder
+    from wwr.platform.input_gate import note_next_input, set_input_hook
 
     rt = _bare_runtime(tmp_path)
     rec = RunRecorder(run_dir=str(tmp_path / "run"))
@@ -1787,7 +1787,7 @@ def test_input_hook_records_rows(tmp_path: Path) -> None:
 
 def test_gate_calls_input_hook_on_press_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """闸门只在「按下」那次叫钩子，松开不叫。"""
-    import waa.platform.input_gate as ig
+    import wwr.platform.input_gate as ig
 
     seen: list[tuple[str, str]] = []
 
@@ -1812,8 +1812,8 @@ def test_state_hook_records_state_rows(tmp_path: Path) -> None:
     """程序改自己对「运行 / 暂停」的判断时记一行，不管有没有发键。"""
     import csv as _csv
 
-    from waa.io import RunRecorder
-    from waa.platform.input_gate import note_state, set_state_hook
+    from wwr.io import RunRecorder
+    from wwr.platform.input_gate import note_state, set_state_hook
 
     rt = _bare_runtime(tmp_path)
     rec = RunRecorder(run_dir=str(tmp_path / "run2"))
@@ -1827,12 +1827,12 @@ def test_state_hook_records_state_rows(tmp_path: Path) -> None:
     assert all(r["call"] == "state" for r in rows)
 
 
-def test_log_tail_captures_waa_logger(tmp_path: Path) -> None:
-    """浮窗要显示「最近一条日志」：必须挂在 waa 这个 logger 上（它 propagate=False）。"""
+def test_log_tail_captures_wwr_logger(tmp_path: Path) -> None:
+    """浮窗要显示「最近一条日志」：必须挂在 wwr 这个 logger 上（它 propagate=False）。"""
     import logging as _logging
 
     rt = _bare_runtime(tmp_path)
-    lg = _logging.getLogger("waa")
+    lg = _logging.getLogger("wwr")
     old_level = lg.level
     lg.setLevel(_logging.INFO)  # 生产里 setup_logging 会设成 INFO；这里手动设
     rt._install_log_tail()

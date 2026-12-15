@@ -5,8 +5,8 @@ from __future__ import annotations
 import queue
 import threading
 
-from waa.engine.runtime import WaaRuntime
-from waa.platform.hotkey import WM_HOTKEY, WM_QUIT, GlobalHotkeyManager
+from wwr.engine.runtime import WwrRuntime
+from wwr.platform.hotkey import WM_HOTKEY, WM_QUIT, GlobalHotkeyManager
 
 F6_VK = 0x75
 MOD_NOREPEAT = 0x4000
@@ -107,7 +107,7 @@ def test_runtime_registers_f8_as_urgent() -> None:
         def start(self) -> dict[int, bool]:
             return {1: True, 2: True, 3: True}
 
-    rt = object.__new__(WaaRuntime)
+    rt = object.__new__(WwrRuntime)
     rt._hotkey_manager = FakeManager()  # type: ignore[assignment]
     rt._start_hotkeys()
     assert seen == {"F5": False, "F7": False, "F8": True}

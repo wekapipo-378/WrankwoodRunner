@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from waa.engine.nav_flow import ENTER, Step, run_flow
-from waa.engine.nav_policy import Target
-from waa.perception.nav_detector import DetailInfo, MapNode, NavPage
+from wwr.engine.nav_flow import ENTER, Step, run_flow
+from wwr.engine.nav_policy import Target
+from wwr.perception.nav_detector import DetailInfo, MapNode, NavPage
 
 T = Target("1-7", "暴君")
 PARK = (20, 1060)
@@ -204,7 +204,7 @@ def test_stopped_before_click():
 
 
 def test_entry_for_accepts_squad_map_detail_only():
-    from waa.engine.nav_flow import entry_for
+    from wwr.engine.nav_flow import entry_for
 
     assert entry_for(SQUAD) == ()  # 已经在编队：不用走
     assert entry_for(MAP) == ("map",)

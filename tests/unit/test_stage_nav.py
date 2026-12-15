@@ -11,12 +11,12 @@ import numpy as np
 import pytest
 
 import tools.nav_click as nc
-import waa.engine.nav_hands as nh
-import waa.engine.stage_nav as sn
-from waa.engine.nav_policy import BLANK_POINT, SQUAD_START_POINT, RoundTracker, Target
-from waa.engine.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle
-from waa.perception import OcrService
-from waa.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
+import wwr.engine.nav_hands as nh
+import wwr.engine.stage_nav as sn
+from wwr.engine.nav_policy import BLANK_POINT, SQUAD_START_POINT, RoundTracker, Target
+from wwr.engine.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle
+from wwr.perception import OcrService
+from wwr.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
 
 SHOTS = Path(__file__).resolve().parents[2] / "out" / "nav_shots"
 T = Target("1-7", "暴君")

@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for waa.domain."""
+"""Comprehensive unit tests for wwr.domain."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from waa.domain import (
+from wwr.domain import (
     DIR_CN_TO_EN,
     DIR_EN_TO_CN,
     ActionRuntimeResult,
@@ -42,7 +42,7 @@ from waa.domain import (
 
 
 def test_domain_has_no_win32_opencv_or_upper_layer_imports():
-    domain_dir = Path(__file__).resolve().parents[2] / "waa" / "domain"
+    domain_dir = Path(__file__).resolve().parents[2] / "wwr" / "domain"
     forbidden = {
         "cv2",
         "numpy",
@@ -53,14 +53,14 @@ def test_domain_has_no_win32_opencv_or_upper_layer_imports():
         "ctypes",
         "windows_capture",
         "openpyxl",
-        "waa.io",
-        "waa.platform",
-        "waa.perception",
-        "waa.clock",
-        "waa.engine",
-        "waa.server",
-        "waa.cli",
-        "waa.core",
+        "wwr.io",
+        "wwr.platform",
+        "wwr.perception",
+        "wwr.clock",
+        "wwr.engine",
+        "wwr.server",
+        "wwr.cli",
+        "wwr.core",
     }
     for py_file in sorted(domain_dir.glob("*.py")):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
@@ -185,7 +185,7 @@ def test_axis_action_non_blank_text_fields_kept_as_is():
 
 def test_axis_document_json_roundtrip_and_helpers():
     doc = AxisDocument(
-        meta=AxisMeta(name="1-7 示例", stage_code="1-7", author="waa"),
+        meta=AxisMeta(name="1-7 示例", stage_code="1-7", author="wwr"),
         settings=AxisSettings(
             cost_rates=[100.0, 50.0],
             clock_mode="hybrid",

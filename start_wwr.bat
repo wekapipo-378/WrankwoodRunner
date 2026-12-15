@@ -11,7 +11,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-".venv\Scripts\python.exe" -m waa.cli %*
+".venv\Scripts\python.exe" -m wwr.cli %*
 if errorlevel 1 (
     echo.
     pause

@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "waa"
+name = "wwr"
 version = "0.2.0-alpha.1"
 description = "WrankwoodAssistantArknights v2 — Arknights PC frame-level axis editor, observer, and executor"
 readme = "README.md"
@@ -36,11 +36,11 @@ dev = [
 ]
 
 [project.scripts]
-waa = "waa.cli:main"
+wwr = "wwr.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["waa*"]
+include = ["wwr*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
