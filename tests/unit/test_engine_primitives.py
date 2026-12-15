@@ -1024,3 +1024,71 @@ def test_step_can_use_esc() -> None:
     assert [k for k, _vk in keyboard.keys] == ["down", "up", "down", "up"]
     assert {vk for _k, vk in keyboard.keys} == {VK_ESCAPE}
     assert touch.events == []
+
+
+@pytest.mark.parametrize(("frames", "speed", "gap"), [(1, 2.0, 1 / 60), (4, 2.0, 4 / 60), (3, 1.0, 0.1)])
+def test_hop_frames_times_the_two_taps(frames: int, speed: float, gap: float) -> None:
+    """快速过帧：继续和暂停两下的间隔 = 帧数 × 一帧时长；返回记帧实际走了几帧。"""
+    geom = ViewportGeometry.from_16_9(1920, 1080)
+    store = BattleStateStore()
+    store.update_tick(*_make_tick(1, frame=100, running=False))
+    taps: list[tuple[float, int]] = []
+
+    class _Touch:
+        def tap(self, x: int, _y: int) -> None:
+            taps.append((time.perf_counter(), x))
+            n = len(taps)
+            store.update_tick(
+                *_make_tick(1 + n, frame=100 if n == 1 else 100 + frames, running=n == 1)
+            )
+
+    prim = ActionPrimitives(
+        touch=_Touch(),  # type: ignore[arg-type]
+        input_win32=MockInputWin32(),
+        state_store=store,
+        geometry=geom,
+    )
+    assert prim.hop_frames(frames, speed) == frames
+    assert [x for _t, x in taps] == [1805, 1853]  # 左半边继续、右半边暂停，各一下
+    assert taps[1][0] - taps[0][0] == pytest.approx(gap, abs=0.004)
+    assert prim.is_paused()
+
+
+@pytest.mark.parametrize(
+    ("bullet_at", "now_at", "still_bullet", "wait"),
+    [
+        (10.0, 10.05, False, 0.10),  # 刚出子弹时间：等够 0.15 秒，镜头回正再点
+        (10.0, 10.30, False, None),  # 早就回正了
+        (None, 10.0, False, None),  # 没进过子弹时间
+        (10.0, 10.0, True, None),  # 还在子弹时间里，镜头不会回正，不等
+    ],
+)
+def test_select_waits_for_camera_after_bullet_exit(
+    monkeypatch: pytest.MonkeyPatch,
+    bullet_at: float | None,
+    now_at: float,
+    still_bullet: bool,
+    wait: float | None,
+) -> None:
+    """镜头没回正就点会点空，还可能点到旁边的干员（2026-12-14 实机 3 把都点空）。"""
+    store = BattleStateStore()
+    if bullet_at is not None:
+        store.update_tick(*_make_tick(1, bullet=True, sample_ts=bullet_at))
+    if not still_bullet:
+        store.update_tick(*_make_tick(2, bullet=False, sample_ts=now_at))
+    log: list[Any] = []
+    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda s: log.append(round(s, 3)))
+
+    class _Touch:
+        def tap(self, _x: int, _y: int) -> None:
+            log.append("点")
+
+    prim = ActionPrimitives(
+        touch=_Touch(),  # type: ignore[arg-type]
+        input_win32=MockInputWin32(),
+        state_store=store,
+        geometry=ViewportGeometry.from_16_9(1920, 1080),
+    )
+    prim.select_while_paused((500, 400))
+    before = log[: log.index("点")]
+    assert before == ([] if wait is None else [wait])

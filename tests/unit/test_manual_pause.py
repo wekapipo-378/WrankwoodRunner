@@ -297,3 +297,109 @@ def test_f5_records_the_frame_the_game_stopped_on(
         monkeypatch.undo()
         rt._scheduler = None
         rt.shutdown()
+
+
+# ---- 游戏没能继续：停住等人，不干等、不点屏幕 ----
+
+
+class Desk:
+    """假桌面：浏览器挡在前面时，按键到不了游戏。"""
+
+    def __init__(self, b: Bench, *, game_front: bool, can_focus: bool = True) -> None:
+        self.game_front, self.can_focus, self.focus_calls = game_front, can_focus, 0
+        self.keys_sent = 0
+        real_down = b.keys.key_down
+
+        def key_down(vk: int) -> None:
+            self.keys_sent += 1
+            if self.game_front:
+                real_down(vk)
+
+        def focus(_hwnd: int) -> bool:
+            self.focus_calls += 1
+            self.game_front = self.game_front or self.can_focus
+            return self.game_front
+
+        b.keys.key_down = key_down  # type: ignore[method-assign]
+        b.sched.hwnd = 1
+        b.sched._is_foreground = lambda _hwnd: self.game_front
+        b.sched._focus_window = focus
+
+
+def _start_paused(b: Bench) -> None:
+    """WWR 自己把游戏停在这里，接着要去等一个很远的目标帧。"""
+    b.game.running = False
+    b.prim.paused = True
+    time.sleep(0.05)
+    b.worker.start()
+
+
+def test_resume_brings_game_to_front_before_esc(bench: Callable[..., Bench]) -> None:
+    """浏览器在前面：先切回游戏再按 Esc（实机 20261205_190800 按了 4 次都没进游戏）。"""
+    b = bench()
+    desk = Desk(b, game_front=False)
+    _start_paused(b)
+    assert _until(lambda: b.game.running)
+    assert _stays(b, running=True, for_s=0.4)
+    assert (desk.focus_calls, desk.keys_sent) == (1, 1)
+    assert not b.sched.manual_pause_event.is_set()
+
+
+def test_resume_does_not_touch_focus_when_game_already_runs(bench: Callable[..., Bench]) -> None:
+    b = bench()
+    desk = Desk(b, game_front=False)
+    b.start("等待目标帧")
+    assert (desk.focus_calls, desk.keys_sent) == (0, 0)
+
+
+def test_resume_holds_without_pressing_when_focus_fails(bench: Callable[..., Bench]) -> None:
+    b = bench()
+    desk = Desk(b, game_front=False, can_focus=False)
+    _start_paused(b)
+    assert _until(b.sched.manual_pause_event.is_set)
+    assert _until(lambda: "没能继续" in b.store.snapshot().phase)
+    assert _stays(b, running=False)
+    assert desk.keys_sent == 0
+    assert "前台" in b.store.snapshot().error and b.store.snapshot().manual_paused
+
+
+@pytest.mark.parametrize("by", ["space", "web"])
+def test_resume_without_effect_holds_until_user_continues(
+    bench: Callable[..., Bench], by: str
+) -> None:
+    """按了没反应：马上停住等人，不再按、不点屏幕；人一继续，轴从停住的帧接着走。"""
+    b = bench()
+    desk = Desk(b, game_front=True)
+    real_press, b.game.press_esc = b.game.press_esc, lambda: None  # type: ignore[method-assign]
+    clicks: list[str] = []
+    b.prim.touch = type(
+        "T", (), {"__getattr__": lambda _s, n: lambda *_a, **_k: clicks.append(n)}
+    )()
+    _start_paused(b)
+    assert _until(b.sched.manual_pause_event.is_set, 2.5)  # 以前要干等十几秒
+    assert _until(lambda: "没能继续" in b.store.snapshot().phase)
+    sent, frame = desk.keys_sent, b.game.frame
+    assert _stays(b, running=False)
+    assert desk.keys_sent == sent and clicks == [] and b.game.frame == frame
+    assert "没能继续" in b.store.snapshot().error
+
+    b.game.press_esc = real_press  # type: ignore[method-assign]
+    if by == "space":
+        b.game.press_esc()
+    else:
+        b.sched.resume_manual()
+    assert _until(lambda: b.game.running and not b.sched.manual_pause_event.is_set())
+    assert _stays(b, running=True)
+    snap = b.store.snapshot()
+    assert snap.error == "" and not snap.manual_paused
+
+
+def test_resume_leaves_unreadable_screen_alone(bench: Callable[..., Bench]) -> None:
+    """认不出暂停键（多半已经离开战斗）：不按、不切窗口、不转手动暂停，交给离开战斗那套。"""
+    b = bench()
+    desk = Desk(b, game_front=False)
+    b.game.running = None  # type: ignore[assignment]
+    time.sleep(0.05)
+    b.sched._resume_game()
+    assert (desk.focus_calls, desk.keys_sent) == (0, 0)
+    assert not b.sched.manual_pause_event.is_set() and b.store.snapshot().error == ""

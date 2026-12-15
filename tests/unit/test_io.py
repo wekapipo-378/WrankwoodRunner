@@ -195,6 +195,7 @@ def test_import_real_waa_template_xlsx() -> None:
     assert doc.settings.end_pause is True
     assert doc.settings.pause_on_mark is True
     assert doc.settings.blind_step is True
+    assert doc.settings.deploy_area_first is True  # 表里没写就照旧先点部署区
     assert doc.settings.lead_ms.x1 == 133
     assert doc.settings.lead_ms.x2 == 83
 

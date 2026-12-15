@@ -166,8 +166,14 @@ function toggleExpand(actionId: string, focusField?: 'when' | 'frame_end'): void
   }
 }
 
+/** 只有关掉「默认选中部署区」时，技能 / 撤退才会提前选中对象，才用得上这个标注 */
+function canMarkLateSpawn(action: AxisAction): boolean {
+  return !axis.value.settings.deploy_area_first && (action.kind === 'skill' || action.kind === 'retreat')
+}
+
 function hasExtraConfig(action: AxisAction): boolean {
   return (
+    (canMarkLateSpawn(action) && action.late_spawn) ||
     action.frame_end != null ||
     Boolean(action.when && action.when.trim()) ||
     Boolean(action.alias && action.alias.trim())
@@ -627,6 +633,22 @@ onBeforeUnmount(() => {
                     />
                     <span class="text-[11.5px] text-[#a3b3ae]">区间重试末帧（留空仅单帧）</span>
                   </div>
+
+                  <!-- late_spawn (skill / retreat, deploy_area_first off) -->
+                  <label
+                    v-if="canMarkLateSpawn(action)"
+                    class="flex items-center gap-2 cursor-pointer"
+                    title="勾上后，这个动作到了目标帧才去选中对象"
+                  >
+                    <input
+                      :id="`detail-late_spawn-${action.id}`"
+                      v-model="action.late_spawn"
+                      type="checkbox"
+                      @change="scheduleAxisSync()"
+                    />
+                    <span class="text-[12px] text-[#33424a] shrink-0">目标帧才出现</span>
+                    <span class="text-[11.5px] text-[#a3b3ae]">召唤物等还没上场的对象勾上</span>
+                  </label>
 
                   <!-- when expression -->
                   <div class="flex items-center gap-2 flex-1 min-w-[220px]">

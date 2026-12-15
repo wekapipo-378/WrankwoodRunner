@@ -27,6 +27,7 @@ export interface AxisSettings {
   end_pause: boolean
   pause_on_mark: boolean
   blind_step: boolean
+  deploy_area_first: boolean
   lead_ms: LeadMsConfig
   entry_pause: EntryPauseConfig
 }
@@ -52,6 +53,7 @@ export interface AxisAction {
   rate_mode: RateMode | null
   rate_percent: number | null
   speed: 1 | 2 | null
+  late_spawn: boolean
   note: string
 }
 

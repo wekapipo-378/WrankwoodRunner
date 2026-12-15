@@ -57,6 +57,7 @@ class BattleStateStore:
         self._cond = threading.Condition(self._lock)
         self._phase: str = str(initial_phase)
         self._hud: HudSnapshot = _default_hud()
+        self._bullet_ts: float | None = None  # 最后一张子弹时间画面的时刻
         self._clock: ClockSnapshot = _default_clock()
         self._ocr: OcrSnapshot = OcrSnapshot()
         self._deployed: list[DeployedUnit] = []
@@ -73,7 +74,14 @@ class BattleStateStore:
         with self._cond:
             self._hud = hud
             self._clock = clock
+            if hud.bullet:
+                self._bullet_ts = hud.sample_ts
             self._cond.notify_all()
+
+    def since_bullet(self) -> float | None:
+        """最新画面离最后一张子弹时间画面过了几秒；没见过返回 None，正在子弹时间里是 0。"""
+        with self._lock:
+            return None if self._bullet_ts is None else self._hud.sample_ts - self._bullet_ts
 
     def update_ocr(self, ocr: OcrSnapshot) -> None:
         with self._lock:

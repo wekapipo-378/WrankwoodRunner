@@ -510,6 +510,7 @@ function normalizeRecordedAction(raw: Record<string, unknown>): AxisAction {
     dir: a.dir ?? null,
     enabled: a.enabled ?? true,
     speed: a.speed === 1 || a.speed === 2 ? a.speed : null,
+    late_spawn: Boolean(a.late_spawn),
     when: a.when ?? null,
     rate_mode: a.rate_mode ?? null,
     rate_percent: a.rate_percent == null ? null : Number(a.rate_percent),

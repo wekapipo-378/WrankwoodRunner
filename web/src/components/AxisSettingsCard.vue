@@ -253,6 +253,17 @@ function onLoadStageMap(): void {
             <span class="slider" />
           </label>
         </div>
+
+        <div class="flex items-center justify-between py-3">
+          <div>
+            <div class="text-[13.5px] font-medium text-[#33424a]">默认选中部署区</div>
+            <div class="text-[12px] text-[#8ba09b]">关掉则先选中操作对象，更快</div>
+          </div>
+          <label class="switch">
+            <input v-model="axis.settings.deploy_area_first" type="checkbox" @change="onSettingChange" />
+            <span class="slider" />
+          </label>
+        </div>
       </div>
     </div>
   </section>

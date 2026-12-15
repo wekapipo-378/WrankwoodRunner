@@ -151,6 +151,7 @@ export function createEmptyAction(frame = 0): AxisAction {
     rate_mode: null,
     rate_percent: null,
     speed: null,
+    late_spawn: false,
     note: '',
   }
 }
@@ -173,6 +174,7 @@ export function createDefaultAxis(name = '未命名轴', stageCode = ''): AxisDo
       end_pause: true,
       pause_on_mark: true,
       blind_step: false,
+      deploy_area_first: true,
       lead_ms: { '1x': 133, '2x': 83 },
       entry_pause: {
         enabled: false,
@@ -207,6 +209,7 @@ export function normalizeAxisDocument(doc: AxisDocument): AxisDocument {
       end_pause: doc.settings?.end_pause ?? true,
       pause_on_mark: doc.settings?.pause_on_mark ?? true,
       blind_step: Boolean(doc.settings?.blind_step),
+      deploy_area_first: doc.settings?.deploy_area_first ?? true,
       lead_ms: {
         '1x': Number(x1),
         '2x': Number(x2),
@@ -232,6 +235,7 @@ export function normalizeAxisDocument(doc: AxisDocument): AxisDocument {
           rate_mode: a.rate_mode ?? null,
           rate_percent: a.rate_percent == null ? null : Number(a.rate_percent),
           speed: a.speed === 1 || a.speed === 2 ? a.speed : null,
+          late_spawn: Boolean(a.late_spawn),
           note: a.note ?? '',
         }))
       : [],

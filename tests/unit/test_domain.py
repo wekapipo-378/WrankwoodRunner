@@ -120,6 +120,7 @@ def test_axis_settings_defaults_and_entry_pause():
     assert s.end_pause is True
     assert s.pause_on_mark is True
     assert s.blind_step is False
+    assert s.deploy_area_first is True
     assert s.lead_ms == LeadMsConfig(x1=133, x2=83)
     assert s.entry_pause == EntryPauseConfig(enabled=False, trigger="speed")
 

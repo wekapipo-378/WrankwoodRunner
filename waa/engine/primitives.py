@@ -26,7 +26,7 @@ from waa.domain.geometry import REF_HEIGHT, REF_WIDTH, ViewportGeometry
 from waa.domain.state import DeployedUnit, FramePacket
 from waa.platform import input_win32 as _default_input_win32
 from waa.platform.input_gate import note_next_input, note_state
-from waa.platform.timing import hybrid_sleep
+from waa.platform.timing import hybrid_sleep, wait_until
 
 from .event_bus import EventBus
 from .state_store import BattleStateStore
@@ -78,6 +78,9 @@ BULLET_PAUSE_SETTLE: float = BULLET_STEP_PERIOD
 PAUSE_LATENCY_MARGIN: float = 0.0
 PAUSE_TRUST_S: float = 1.5
 STEP_ATTEMPTS: int = 5
+# 快速过帧：暂停那一下点完，等这么久画面和帧号才算停稳（点击到停下最多约 0.1 秒）
+HOP_SETTLE_S: float = 0.13
+HOP_MAX_FRAMES: int = 5  # 一次最多走几帧：实机只测过 1~5
 BULLET_CONFIRM: float = 0.3
 EXIT_CONFIRM: float = 0.02
 EXIT_CONFIRM_GRACE: float = 0.04
@@ -86,6 +89,8 @@ KEY_CONFIRM: float = 0.3  # 按 E/Q 后等退出子弹时间；生效的实机�
 SETTLE_TIMEOUT: float = 0.5
 CLICK_DELAY: float = 0.05
 W_SETTLE: float = 0.2
+# 出子弹时间后镜头回正：点下去到不动 0.17~0.19 秒（实机 20 次），这里从最后一张子弹画面算
+CAMERA_BACK_S: float = 0.15
 
 # ---- Virtual Keys ----
 SKILL_KEY: int = 0x45  # E
@@ -347,6 +352,10 @@ class ActionPrimitives:
         if running is not None:
             self._last_running = running
         return running
+
+    def read_running(self) -> bool | None:
+        """画面上现在是运行 / 暂停；认不出返回 None（不像 ``is_running`` 会沿用上一次的）。"""
+        return self._read_running()
 
     def is_running(self) -> bool:
         running = self._read_running()
@@ -832,6 +841,34 @@ class ActionPrimitives:
         logger.warning("Failed to exit bullet time after 6 attempts")
         return exited()
 
+    # ---- 快速过帧 ----
+    def drawn_speed(self) -> float | None:
+        """画面上现在写着的倍速；子弹时间里或认不出返回 None。"""
+        hud = self.state_store.hud()
+        return float(hud.speed_m) if hud.speed_drawn and not hud.bullet else None
+
+    def hop_frames(self, frames: int, speed: float) -> int:
+        """暂停中不进子弹时间，「继续 → 隔 frames 帧的时间 → 暂停」，返回记帧实际走了几帧。
+
+        游戏按运行时长走帧，两下点击的延迟互相抵消，所以间隔就是帧数 × 一帧时长。
+        2026-12-14 实机 1097 次：差 ±1 帧约 2%，没有差 2 帧的；CPU 占满时会多走。
+        """
+        before = self.current_frame()
+        with self.pause_lock:  # 继续、暂停这一对中间不能插进 F5
+            note_next_input("快速过帧：继续")
+            self._note_state("running")
+            t0 = time.perf_counter()
+            self._step_tap("continue")
+            wait_until(t0 + frames / (30.0 * speed))
+            note_next_input("快速过帧：暂停")
+            self._step_tap("pause")
+            self._note_state("paused")
+            hybrid_sleep(HOP_SETTLE_S)
+            if not self._wait_pause_state(False, 0.15):
+                self.pause(assume_running=True)
+            self.state_store.wait_clock_seq(self.state_store.clock().pkt_seq + 1, timeout_s=0.05)
+        return self.current_frame() - before
+
     # ---- Single-frame Bullet Stepping ----
     def step_one_frame(
         self,
@@ -1113,6 +1150,10 @@ class ActionPrimitives:
         """AFA 3-tap selection while paused: left-resume -> target -> right-pause."""
         mode = self.select_pause_mode if pause_mode is None else pause_mode
         target = (int(target_screen[0]), int(target_screen[1]))
+
+        since = self.state_store.since_bullet()
+        if since is not None and 0.0 < since < CAMERA_BACK_S:
+            hybrid_sleep(CAMERA_BACK_S - since)
 
         if mode == "direct":
             self.touch.tap(*target)

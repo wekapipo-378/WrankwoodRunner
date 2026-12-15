@@ -85,6 +85,8 @@ class AxisSettings(BaseModel):
     end_pause: bool = True
     pause_on_mark: bool = True
     blind_step: bool = False
+    # 技能 / 撤退走最后几帧前先点哪里：开 = 待部署的卡，关 = 直接选中操作对象（更快）
+    deploy_area_first: bool = True
     lead_ms: LeadMsConfig = Field(default_factory=LeadMsConfig)
     entry_pause: EntryPauseConfig = Field(default_factory=EntryPauseConfig)
 
@@ -110,6 +112,7 @@ class AxisAction(BaseModel):
     rate_mode: Literal["auto", "manual"] | None = None
     rate_percent: float | None = None
     speed: Literal[1, 2] | None = None  # 切换倍速：目标倍速（1 或 2）
+    late_spawn: bool = False  # 操作对象到目标帧附近才出现，不能提前选中
     note: str = ""
 
     @field_validator("id", mode="before")

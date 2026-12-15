@@ -35,6 +35,7 @@ from .event_bus import EventBus
 from .primitives import (
     CARD_CLICK_WAIT,
     DROP_WAIT,
+    HOP_MAX_FRAMES,
     RETREAT_KEY,
     SKILL_KEY,
     ActionPrimitives,
@@ -321,11 +322,13 @@ class AxisScheduler:
         self._watch_paused_streak = 0
         # 监视线程认定的游戏状态（None = 还没看够）；只在它变了的时候才动作
         self._watch_state: bool | None = None
+        self._resume_failed = False  # 正停着等人，是因为游戏没能继续
         self._pause_action_resume_event = threading.Event()
         self._scope_units: tuple[str, ...] = tuple(doc.referenced_units())
         self._last_pause_trigger: int | None = None
         self._last_pause_landing: int | None = None
         self._entry_cards_before: int | None = None
+        self._preselected: str | None = None  # 走帧前已选中干员的动作 id
 
         if self.primitives.on_manual_pause is None:
             self.primitives.on_manual_pause = self._manual_hold
@@ -450,10 +453,31 @@ class AxisScheduler:
             return self.primitives.pause_now()
 
     def _resume_game(self) -> None:
-        """让游戏继续跑；用户刚按了暂停就不放开。"""
+        """让游戏继续跑；用户刚按了暂停就不放开。
+
+        Esc 只会发给最前面的窗口，所以游戏停着又不在前台时先切过去。没能继续就转成
+        手动暂停等人处理（用户 2026-12-14 定），不干等、不点屏幕。画面认不出暂停键时
+        不插手：多半已经离开战斗，由「离开战斗自动停止」处理。
+        """
         with self.primitives.pause_lock:
-            if not self.manual_pause_event.is_set():
-                self.primitives.resume()
+            if self.manual_pause_event.is_set():
+                return
+            paused = self.primitives.read_running() is False
+            if paused and self.hwnd > 0 and not self._is_foreground(self.hwnd):
+                self._focus_window(self.hwnd)
+                if not self._is_foreground(self.hwnd):
+                    self._hold_resume_failed("游戏切不到前台")
+                    return
+            if not self.primitives.resume() and self.primitives.read_running() is False:
+                self._hold_resume_failed("按了 Esc 没反应")
+
+    def _hold_resume_failed(self, why: str) -> None:
+        msg = f"游戏没能继续（{why}），已停住。在游戏里按空格，或在网页点「继续」"
+        logger.warning(msg)
+        self._resume_failed = True
+        self.pause_manual()
+        self._watch_expect(False)  # 游戏现在就是停着的：之后一跑起来就当成人按了继续
+        self.state_store.set_error(msg)
 
     def pause_manual(self) -> None:
         with self.primitives.pause_lock:
@@ -468,6 +492,9 @@ class AxisScheduler:
         with self.primitives.pause_lock:
             self._watch_expect(False)
             self.manual_pause_event.clear()
+            if self._resume_failed:
+                self._resume_failed = False
+                self.state_store.set_error("")
         self.state_store.set_manual_paused(False)
         self.event_bus.publish("manual_resume_requested")
 
@@ -639,7 +666,7 @@ class AxisScheduler:
             self.primitives.pause(assume_running=True)
 
         self.state_store.set_manual_paused(True)
-        self.state_store.set_phase(phase)
+        self.state_store.set_phase("没能继续，等你处理" if self._resume_failed else phase)
         self.event_bus.publish("manual_pause", frame=self.current_frame())
         t0 = time.perf_counter()
 
@@ -848,6 +875,56 @@ class AxisScheduler:
         self._last_pause_landing = landing
         return landing
 
+    def _fast_walk(self, target: int) -> None:
+        """快速过帧：一次走到目标前 1 帧，最后 1 帧留给子弹时间慢走，多走 1 帧也不会晚。
+
+        只走这一次。倍速、帧号有一样说不准就不走，全部交给慢走。
+        """
+        clk = self._clock_snap()
+        frames = min(target - 1 - int(clk.frame), HOP_MAX_FRAMES)
+        speed = self.primitives.drawn_speed()
+        if (
+            frames < 1
+            or speed is None
+            or self.primitives.step_method != "touch"
+            or self.manual_pause_event.is_set()
+            or not clk.source.endswith("cost_bar")
+            or clk.uncertainty
+            or clk.warn
+        ):
+            return
+        self._check_safety()
+        self.state_store.set_phase(f"快速过帧 {clk.frame}→{target - 1}")
+        self.primitives.hop_frames(frames, speed)
+
+    def _preselect(self, action: AxisAction) -> bool:
+        """「默认选中部署区」关着时，走最后几帧前先选中操作对象，借它的子弹时间走，到帧直接按键。
+
+        标了「目标帧才出现」的、带条件的、格子上记着别人的，都不提前点。
+        只点一次，没选中就照旧点卡进子弹时间。
+        """
+        if (
+            self.doc.settings.deploy_area_first
+            or action.kind not in ("skill", "retreat")
+            or action.late_spawn
+            or action.when
+        ):
+            return False
+        _tile, view, side = self._resolve_action_views(action)
+        view = view if view is not None else side
+        if view is None or not self.verifier.target_tile_check(
+            action.unit, None, deployed=self.state_store.deployed(), target_view=view
+        ):
+            return False
+        self.state_store.set_phase(f"{_KIND_TEXT.get(action.kind, action.kind)}：先选中干员")
+        self.primitives.select_while_paused(self.primitives.map_to_screen(*view))
+        if self.primitives._wait_bullet(True, 0.3):
+            self._preselected = action.id
+            return True
+        if not self.primitives.is_paused():
+            self.primitives.pause()
+        return False
+
     def _prepare_to_frame(self, action: AxisAction, target: int) -> bool:
         self._check_safety()
         self.state_store.set_phase(f"等待目标帧 {target}")
@@ -855,6 +932,7 @@ class AxisScheduler:
         self.primitives.entry_card_is_target = False
         self.primitives.entry_cards_before = None
         self._entry_cards_before = None
+        self._preselected = None
 
         cur = self.current_frame()
         if cur > target:
@@ -891,11 +969,16 @@ class AxisScheduler:
         if not self.primitives.is_paused():
             self.primitives.pause(assume_running=True)
 
+        self._fast_walk(target)
+        if self.current_frame() > target:
+            logger.warning("快速过帧走过头：目标 %d，现在 %d", target, self.current_frame())
+            return False
+
         if self.current_frame() < target:
             if self.primitives.bullet_state() is not True:
                 if action.kind == "deploy" and self._entry_cards_before is None:
                     self._entry_cards_before = self._sample_card_count()
-                if not self.primitives.enter_bullet_chain(
+                if not self._preselect(action) and not self.primitives.enter_bullet_chain(
                     action,
                     deployed=self.state_store.deployed(),
                     scope_units=self._scope_units,
@@ -906,6 +989,7 @@ class AxisScheduler:
             while self.step_enabled and self.current_frame() < target:
                 self._check_safety()
                 if self.primitives.bullet_state() is not True:
+                    self._preselected = None
                     if action.kind == "deploy" and self._entry_cards_before is None:
                         self._entry_cards_before = self._sample_card_count()
                     if not self.primitives.enter_bullet_chain(
@@ -1249,7 +1333,8 @@ class AxisScheduler:
         if not self.primitives.is_paused():
             self.primitives.pause()
 
-        modes: list[str] = ["direct"]
+        # 不试「暂停中直接点」：实机 133 次一次都没选中；它顺带等的镜头回正在 select_while_paused 里等
+        modes: list[str] = []
         for m in (self.primitives.select_pause_mode, "hold", "tap"):
             if m not in modes:
                 modes.append(m)
@@ -1310,15 +1395,18 @@ class AxisScheduler:
                 self.primitives.exit_bullet_chain()
             return False, None, False
 
-        if self.primitives.bullet_state() is True:
+        in_bullet = self.primitives.bullet_state() is True
+        selected = in_bullet and self._preselected == action.id
+        if in_bullet and not selected:
             if not self.primitives.exit_bullet_chain():
                 return False, None, False
         if self.primitives.is_running():
             self.primitives.pause(assume_running=True)
 
         kind_text = _KIND_TEXT.get(action.kind, action.kind)
-        self.state_store.set_phase(f"{kind_text}：选中干员")
-        selected = self._select_battlefield_view(primary_view, frame)
+        if not selected:
+            self.state_store.set_phase(f"{kind_text}：选中干员")
+            selected = self._select_battlefield_view(primary_view, frame)
         if (
             not selected
             and action.unit is None
@@ -1425,16 +1513,20 @@ class AxisScheduler:
 
     # ---- Pause Action Execution ----
     def _speed_at_frame(self, action: AxisAction, frame: int) -> tuple[bool, int | None]:
-        """切换倍速（用户 2026-12-05 定，A 方案）：只点倍速按钮，不改暂停 / 运行状态。
+        """切换倍速：在目标帧停着按倍速键，切完仍停在这一帧，由下一个动作接着走。
 
-        想「暂停中切速」就在轴里先放一个暂停动作；想切完接着打就什么都不用加。
+        过帧过来时多半还在子弹时间里，那时倍速键显示 ``>>>``、HUD 一律读成 1 倍速，
+        所以先退出子弹时间再看真实倍速（2026-12-14 实机：暂停中按 D 能切，不走帧）。
         """
         want = action.speed
         if want not in (1, 2):
             self.state_store.set_error("切换倍速动作没写目标倍速（1 或 2）")
             return False, None
-        cur = self.current_frame()
-        if cur != frame:
+        if self.current_frame() != frame or not self.primitives.settle_paused():
+            return False, None
+        cur = self._settled_frame()
+        if cur != frame or not self.primitives.is_paused() or self.primitives.bullet_state() is True:
+            logger.warning("切换倍速：退出子弹时间后没停在第 %d 帧（现在 %d），没切", frame, cur)
             return False, None
         self.state_store.set_phase(f"{int(want)} 倍速")
         if not self.primitives.ensure_speed(int(want)):

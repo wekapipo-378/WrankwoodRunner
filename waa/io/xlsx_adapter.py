@@ -293,6 +293,7 @@ def import_waa_xlsx(path: str) -> tuple[AxisDocument, list[str]]:
         end_pause=_parse_bool(raw_settings.get("结束后暂停"), True)[0],
         pause_on_mark=_parse_bool(raw_settings.get("打轴时暂停"), True)[0],
         blind_step=_parse_bool(raw_settings.get("低回费盲步进"), False)[0],
+        deploy_area_first=_parse_bool(raw_settings.get("默认选中部署区"), True)[0],
         lead_ms=LeadMsConfig(
             x1=_parse_lead_ms(lead_1x, 1.0, 133, label="1x操作提前量", warnings=warnings),
             x2=_parse_lead_ms(lead_2x, 2.0, 83, label="2x操作提前量", warnings=warnings),

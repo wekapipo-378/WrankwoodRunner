@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from waa.domain.axis import (
     AxisMeta,
     AxisSettings,
     EntryPauseConfig,
+    LeadMsConfig,
     RateEvent,
 )
 from waa.domain.geometry import ViewportGeometry
@@ -45,6 +47,7 @@ from waa.engine.primitives import (
     DROP_WAIT,
     RETREAT_KEY,
     SKILL_KEY,
+    VK_D,
     VK_ESCAPE,
     VK_SPACE,
 )
@@ -526,6 +529,8 @@ def test_frame_rollback_auto_stops_without_stealing_focus(monkeypatch: pytest.Mo
         is_foreground_fn=lambda _h: False,
         focus_window_fn=lambda h: focus_calls.append(h) or True,
     )
+    # 游戏正常在跑：不用按继续，也就不会切窗口，只看停止时抢不抢前台
+    clk.set_state(running=True, store=store)
 
     # Roll back frame by >120 right after run starts waiting
     def _trigger_rollback() -> None:
@@ -1302,7 +1307,7 @@ def test_pause_action_single_f6_toggle_resumes_immediately(
     assert SKILL_KEY in inp.keys_down
 
 
-def test_select_battlefield_view_always_tries_direct_first_and_primitives_defaults(
+def test_select_battlefield_view_skips_direct_tap_and_primitives_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
@@ -1323,11 +1328,10 @@ def test_select_battlefield_view_always_tries_direct_first_and_primitives_defaul
             clk.set_state(bullet=True, running=False, store=store)
 
     prim.select_while_paused = _spy_select  # type: ignore[method-assign]
-    # cur=50 is far below target_frame-1 (99): "direct" MUST still be attempted first
+    # 暂停中直接点干员从没选中过（实机 133 次），一上来就用「继续→点→暂停」
     ok = sched._select_battlefield_view((0.5, 0.5), target_frame=100)
     assert ok is True
-    assert seen_modes[0] == "direct"
-    assert "hold" in seen_modes
+    assert seen_modes == ["hold"]
 
     # Verify tap_space default hold_s=0.008
     sleep_args: list[float] = []
@@ -2366,6 +2370,7 @@ def test_exit_reason_user_stop_while_waiting_after_axis(monkeypatch: pytest.Monk
     sched, store, *_ = _exit_reason_sched(monkeypatch)
     sched.doc.settings.end_pause = False
     _during_action(sched, lambda: None)
+    sched.primitives.resume = lambda **_k: True  # type: ignore[method-assign]  # 轴打完正常继续
     # 等待循环睡觉时按停止：不抛异常，直接跳出循环
     monkeypatch.setattr("waa.engine.scheduler.hybrid_sleep", lambda _s: sched.request_stop())
     sched.run(start_frame=300, stay_alive_on_complete=True)
@@ -2665,3 +2670,275 @@ def test_own_pause_is_not_mirrored_as_external() -> None:
     for _ in range(3):
         sched._watch_once(False)
     assert not sched.manual_pause_event.is_set()
+
+
+def _speed_action_world(
+    monkeypatch: pytest.MonkeyPatch, *, real: int, frame: int = 100
+) -> tuple[AxisScheduler, FakeClock, BattleStateStore, dict[str, int], ActionPrimitives]:
+    """假游戏：暂停在子弹时间里，真实倍速是 ``real``，但子弹时间里 HUD 一律读成 1。"""
+    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
+    sched, store, _bus, clock, _touch, inp, prim = _make_wired_scheduler(doc, frame=frame)
+    game = {"real": real, "presses": 0}
+
+    def show(*, bullet: bool, frame: int | None = None, running: bool = False) -> None:
+        clock._snap = replace(clock._snap, speed_m=1.0 if bullet else float(game["real"]))
+        clock.set_state(bullet=bullet, running=running, frame=frame, store=store)
+
+    def on_key_down(vk: int) -> None:
+        if vk == VK_D:
+            game["presses"] += 1
+            game["real"] = 3 - game["real"]
+            show(bullet=bool(clock.snapshot().bullet))
+
+    inp._on_key_down = on_key_down
+    prim.exit_bullet_chain = lambda: (show(bullet=False) or True)  # type: ignore[method-assign]
+    prim._test_show = show  # type: ignore[attr-defined]
+    show(bullet=True)
+    return sched, clock, store, game, prim
+
+
+@pytest.mark.parametrize(
+    ("real", "want", "presses"), [(2, 1, 1), (2, 2, 0), (1, 2, 1), (1, 1, 0)]
+)
+def test_speed_action_leaves_bullet_time_before_reading_speed(
+    monkeypatch: pytest.MonkeyPatch, real: int, want: int, presses: int
+) -> None:
+    """子弹时间里看不到 1X / 2X，HUD 一律读成 1：先退出来再看，才知道要不要按 D。
+
+    以前：真实 2 倍速要切 1，一下没按就报成功；要切 2，连按 4 次 D 还报失败。
+    """
+    sched, clock, _store, game, prim = _speed_action_world(monkeypatch, real=real)
+    ok, actual = sched._speed_at_frame(AxisAction(frame=100, kind="speed", speed=want), 100)
+    assert ok and actual == 100
+    assert game == {"real": want, "presses": presses}
+    assert prim.bullet_state() is False and prim.is_paused()  # 停在目标帧，等下一个动作
+    assert clock.snapshot().frame == 100
+
+
+def test_speed_action_fails_if_exit_bullet_moves_frame(monkeypatch: pytest.MonkeyPatch) -> None:
+    """退出子弹时间时帧号走了：报失败，不硬切。"""
+    sched, _clock, _store, game, prim = _speed_action_world(monkeypatch, real=2)
+    prim.exit_bullet_chain = lambda: (prim._test_show(bullet=False, frame=101) or True)  # type: ignore[attr-defined,method-assign]
+    ok, actual = sched._speed_at_frame(AxisAction(frame=100, kind="speed", speed=1), 100)
+    assert not ok and actual is None and game["presses"] == 0
+
+
+def test_speed_action_fails_if_bullet_time_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """退不出子弹时间：倍速读不准，报失败，不按。"""
+    sched, _clock, _store, game, prim = _speed_action_world(monkeypatch, real=2)
+    prim.exit_bullet_chain = lambda: False  # type: ignore[method-assign]
+    ok, _ = sched._speed_at_frame(AxisAction(frame=100, kind="speed", speed=1), 100)
+    assert not ok and game["presses"] == 0
+
+
+# ---- 快走：先一次走到差 1 帧，最后 1 帧慢走 ----
+
+
+def _walk_to_target(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    start: int = 95,
+    hop_error: int = 0,
+    tweak: Any = None,
+) -> tuple[bool, list[tuple[int, float]], int, int]:
+    """停在 ``start``，目标第 100 帧；返回 (到没到, 快走了哪些, 慢走几步, 最后帧号)。"""
+    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    doc = AxisDocument(
+        settings=AxisSettings(end_pause=False, lead_ms=LeadMsConfig(x1=600, x2=300)),
+        actions=[AxisAction(id="p", frame=100, kind="pause")],
+    )
+    sched, store, _bus, clk, _touch, _inp, prim = _make_wired_scheduler(doc, frame=start)
+    hops: list[tuple[int, float]] = []
+    steps: list[int] = []
+
+    def hop(frames: int, speed: float) -> int:
+        hops.append((frames, speed))
+        clk.set_state(frame=sched.current_frame() + frames + hop_error, store=store)
+        return frames + hop_error
+
+    def step(**_k: Any) -> int:
+        steps.append(1)
+        clk.set_state(frame=sched.current_frame() + 1, store=store)
+        return 1
+
+    prim.hop_frames = hop  # type: ignore[method-assign]
+    prim.step_one_frame = step  # type: ignore[method-assign]
+    prim.enter_bullet_chain = (  # type: ignore[method-assign]
+        lambda *_a, **_k: clk.set_state(bullet=True, store=store) is not None
+    )
+    clk._snap = replace(clk._snap, source="cost_bar")
+    real_set = clk.set_state
+
+    def set_state(**kw: Any) -> Any:  # 假时钟每次都写死 source="fake"
+        target_store = kw.pop("store", None)
+        real_set(**kw)
+        clk._snap = replace(clk._snap, **{"source": "cost_bar", **extra})
+        if target_store is not None:
+            target_store.update_tick(
+                HudSnapshot(
+                    pkt_seq=clk._snap.pkt_seq, sample_ts=clk._snap.sample_ts,
+                    running=clk._snap.running, pause_drawn=True, speed_m=2.0,
+                    bullet=clk._snap.bullet, speed_drawn=drawn[0],
+                ),
+                clk._snap,
+            )
+        return clk._snap
+
+    extra: dict[str, Any] = {}
+    drawn = [True]
+    clk.set_state = set_state  # type: ignore[method-assign]
+    if tweak is not None:
+        tweak(prim, extra, drawn)
+    clk.set_state(store=store)
+    ok = sched._prepare_to_frame(doc.actions[0], 100)
+    return ok, hops, len(steps), sched.current_frame()
+
+
+def test_fast_walk_stops_one_frame_short_then_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _walk_to_target(monkeypatch) == (True, [(4, 2.0)], 1, 100)
+
+
+@pytest.mark.parametrize(
+    ("hop_error", "ok", "steps", "final"),
+    [(-1, True, 2, 100), (1, True, 0, 100), (2, False, 0, 101)],
+)
+def test_fast_walk_error_is_absorbed_or_reported(
+    monkeypatch: pytest.MonkeyPatch, hop_error: int, ok: bool, steps: int, final: int
+) -> None:
+    """少走 1 帧多慢走一步；多走 1 帧正好到；多走 2 帧就是晚帧，报失败。都只快走一次。"""
+    got = _walk_to_target(monkeypatch, hop_error=hop_error)
+    assert got == (ok, [(4, 2.0)], steps, final)
+
+
+def test_fast_walk_skips_last_frame_and_caps_distance(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _walk_to_target(monkeypatch, start=99) == (True, [], 1, 100)
+    assert _walk_to_target(monkeypatch, start=98) == (True, [(1, 2.0)], 1, 100)
+    ok, hops, steps, final = _walk_to_target(monkeypatch, start=92)
+    assert (ok, hops, steps, final) == (True, [(5, 2.0)], 3, 100)  # 一次最多走测过的 5 帧
+
+
+@pytest.mark.parametrize(
+    "tweak",
+    [
+        lambda _p, extra, _d: extra.update(uncertainty=2),  # 低回费，帧号说不准
+        lambda _p, extra, _d: extra.update(warn="费用已满"),
+        lambda _p, extra, _d: extra.update(source="logic_icon"),  # 按键记帧顶着
+        lambda _p, _e, drawn: drawn.__setitem__(0, False),  # 看不见倍速
+        lambda p, _e, _d: setattr(p, "step_method", "esc"),
+    ],
+)
+def test_fast_walk_falls_back_when_not_sure(monkeypatch: pytest.MonkeyPatch, tweak: Any) -> None:
+    assert _walk_to_target(monkeypatch, tweak=tweak) == (True, [], 5, 100)
+
+
+# ---- 关掉「默认选中部署区」：先选中操作对象，再慢走最后 1 帧，到帧直接按键 ----
+
+
+def _preselect_order(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    deploy_area_first: bool = False,
+    on_field: bool = True,
+    view: tuple[float, float] = (0.5, 0.5),
+    lose_after_step: bool = False,
+    select_works: bool = True,
+    **action_kw: Any,
+) -> tuple[bool, int | None, list[str]]:
+    """停在第 99 帧，第 100 帧放技能 / 撤退；返回 (成败, 实际帧, 做事的先后)。"""
+    monkeypatch.setattr("waa.engine.primitives.hybrid_sleep", lambda _s: None)
+    action = AxisAction(**{"id": "s", "frame": 100, "kind": "skill", "unit": "芬", **action_kw})
+    doc = AxisDocument(
+        settings=AxisSettings(
+            deploy_area_first=deploy_area_first, lead_ms=LeadMsConfig(x1=600, x2=300)
+        ),
+        actions=[action],
+    )
+    sched, store, _bus, clk, _touch, _inp, prim = _make_wired_scheduler(doc, frame=99)
+    if on_field:
+        store.set_deployed([DeployedUnit(unit="芬", view_front=(0.5, 0.5))])
+    monkeypatch.setattr(sched, "_resolve_action_views", lambda _a: (None, view, None))
+    log: list[str] = []
+
+    def bullet(on: bool) -> bool:
+        clk.set_state(bullet=on, running=False, store=store)
+        return True
+
+    def select(_pt: Any, *, pause_mode: str | None = None) -> None:
+        log.append(f"选中@{sched.current_frame()}")
+        if select_works or sched.current_frame() >= 100:
+            bullet(True)
+
+    def enter(*_a: Any, **_k: Any) -> bool:
+        log.append("点卡")
+        return bullet(True)
+
+    def leave() -> bool:
+        log.append("退出")
+        return bullet(False)
+
+    def step(**_k: Any) -> int:
+        log.append("走1帧")
+        clk.set_state(frame=sched.current_frame() + 1, bullet=not lose_after_step, store=store)
+        return 1
+
+    def key(vk: int, **_k: Any) -> bool:
+        log.append(f"按键@{sched.current_frame()}")
+        return bullet(False)
+
+    prim.select_while_paused = select  # type: ignore[method-assign]
+    prim.enter_bullet_chain = enter  # type: ignore[method-assign]
+    prim.exit_bullet_chain = leave  # type: ignore[method-assign]
+    prim.step_one_frame = step  # type: ignore[method-assign]
+    prim.send_action_key = key  # type: ignore[method-assign]
+    ok, actual, _skipped = sched._attempt_action(action, 100)
+    return ok, actual, log
+
+
+_OLD_ORDER = ["点卡", "走1帧", "退出", "选中@100", "按键@100"]
+
+
+@pytest.mark.parametrize("kind", ["skill", "retreat"])
+def test_preselect_known_unit_then_step_then_key(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    got = _preselect_order(monkeypatch, kind=kind)
+    assert got == (True, 100, ["选中@99", "走1帧", "按键@100"])
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"deploy_area_first": True},  # 开着：一律先点部署区
+        {"late_spawn": True},  # 标了「目标帧才出现」
+        {"when": "prev_ok"},  # 带条件的照旧到帧再看
+    ],
+)
+def test_deploy_area_first_keeps_old_order(
+    monkeypatch: pytest.MonkeyPatch, kw: dict[str, Any]
+) -> None:
+    assert _preselect_order(monkeypatch, **kw)[2] == _OLD_ORDER
+
+
+def test_preselect_also_works_for_unnamed_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    got = _preselect_order(monkeypatch, on_field=False, unit=None, pos="D4")
+    assert got == (True, 100, ["选中@99", "走1帧", "按键@100"])
+
+
+def test_preselect_never_taps_a_tile_owned_by_someone_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """名字对不上的干员不提前点，到帧照旧报失败。"""
+    ok, _actual, log = _preselect_order(monkeypatch, unit="克洛丝")
+    assert ok is False
+    assert not any(x.startswith(("选中", "按键")) for x in log)
+
+
+def test_preselect_miss_falls_back_to_old_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    got = _preselect_order(monkeypatch, select_works=False)
+    assert got == (True, 100, ["选中@99", *_OLD_ORDER])
+
+
+def test_preselect_lost_selection_is_reselected_at_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    got = _preselect_order(monkeypatch, lose_after_step=True)
+    assert got == (True, 100, ["选中@99", "走1帧", "选中@100", "按键@100"])

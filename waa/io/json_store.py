@@ -36,6 +36,7 @@ _FIELD_LABELS: dict[str, str] = {
     "end_pause": "结束后暂停",
     "pause_on_mark": "打轴时暂停",
     "blind_step": "低回费盲步进",
+    "deploy_area_first": "默认选中部署区",
     "lead_ms": "操作提前量(ms)",
     "1x": "1倍速提前量",
     "2x": "2倍速提前量",
@@ -54,6 +55,7 @@ _FIELD_LABELS: dict[str, str] = {
     "dir": "朝向",
     "enabled": "是否运行",
     "when": "触发条件",
+    "late_spawn": "目标帧才出现",
     "rate_mode": "回费模式",
     "rate_percent": "回费百分比",
     "note": "备注",
@@ -283,6 +285,7 @@ def build_ai_conversion_prompt() -> str:
             "end_pause": True,
             "pause_on_mark": True,
             "blind_step": False,
+            "deploy_area_first": True,
             "lead_ms": {"1x": 133, "2x": 83},
             "entry_pause": {"enabled": False, "trigger": "speed"},
         },
@@ -346,7 +349,7 @@ def build_ai_conversion_prompt() -> str:
         "   - `cost_rates`: 本局可能出现的正常回费速度百分比数组（如 `[100.0]` 或 `[100.0, 50.0]`）\n"
         "   - `negative_cost`: `\"auto\"` | `\"on\"` | `\"off\"`\n"
         "   - `clock_mode`: `\"cost_bar\"` | `\"logic_icon\"` | `\"hybrid\"`\n"
-        "   - `default_2x` / `start_pause` / `end_pause` / `pause_on_mark` / `blind_step`: 布尔值\n"
+        "   - `default_2x` / `start_pause` / `end_pause` / `pause_on_mark` / `blind_step` / `deploy_area_first`: 布尔值\n"
         "   - `lead_ms`: `{\"1x\": 133, \"2x\": 83}`（单位毫秒）\n"
         "   - `entry_pause`: `{\"enabled\": false, \"trigger\": \"speed\"}`\n"
         "4. `actions[]` 每条动作字段：\n"
@@ -365,6 +368,7 @@ def build_ai_conversion_prompt() -> str:
         f"     - 选人前可用变量：{pre_vars}\n"
         f"     - 选人后可用变量：{unit_vars}\n"
         f"     - 允许函数：{funcs}\n"
+        "   - `late_spawn`: 布尔值，默认 `false`；技能 / 撤退的对象到目标帧附近才出现时填 `true`\n"
         "   - `rate_mode`: 仅 `kind=\"rate\"` 使用，`\"auto\"` 或 `\"manual\"`\n"
         "   - `rate_percent`: 仅 `rate_mode=\"manual\"` 使用（如 `80.0` 表示 80%）\n"
         "   - `note`: 备注字符串\n\n"
