@@ -1,5 +1,7 @@
 # Wrankwood Runner（WWR）
 
+<p align="center"><img src="packaging/logo.png" width="158" alt="logo"></p>
+
 明日方舟 PC 端帧级轴编辑、实时观测与自动执行器（纯视觉与输入，不读内存、不改游戏文件）。
 
 v2 完成「存核脱壳」重构：**彻底剥离 Excel COM 运行时**，改为 **JSON 唯一数据源 + 两级抓屏总线 + 可切换双时钟内核 + 本地 WebUI（Vue 3 + FastAPI）**。

@@ -32,6 +32,7 @@ PY = ROOT / ".venv" / "Scripts" / "python.exe"
 DIST = ROOT / "release"
 BUILD = ROOT / "build"
 PKG = ROOT / "packaging"
+ICON = PKG / "logo.ico"  # exe 图标
 WEB_DIR = ROOT / "web"
 WEB_DIST = WEB_DIR / "dist"
 README = "使用说明.txt"
@@ -113,6 +114,8 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
         "--console",
         "--name",
         "WrankwoodRunner",
+        "--icon",
+        ICON,
         "--distpath",
         out,
         "--workpath",
