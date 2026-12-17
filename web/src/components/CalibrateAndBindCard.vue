@@ -206,19 +206,12 @@ async function onBind(): Promise<void> {
   bindingBusy.value = true
   try {
     const res = (await api.bindCard({ unit, rx: pt.rx, ry: pt.ry })) as BindResult
-    const where = res.index && res.count ? `（从左数第 ${res.index} 张，共 ${res.count} 张）` : ''
-    let detail = `点中那张 ${fmtScore(res.own_score)}`
-    if (res.other_score != null) {
-      detail += `，别的卡最像的是第 ${res.other_index} 张 ${fmtScore(res.other_score)}`
-    }
-    let warn = ''
-    if (res.similar) {
-      warn =
-        `第 ${res.other_index} 张卡和它也很像：如果那张就是同一个单位（比如两张一样的召唤物）可以不管，` +
-        '不是的话换个时机重新抓图再绑'
-    }
-    lastBind.value = { text: `${unit}${where}：${detail}`, warn }
-    pushToast(warn ? 'warn' : 'success', warn ? `已绑定 ${unit}，但${warn}` : `已绑定临时模板: ${unit}${where}`)
+    const text = res.index ? `${unit}：已绑第 ${res.index} 张` : `${unit}：已绑定`
+    const warn = res.similar
+      ? `和第 ${res.other_index} 张太像（${fmtScore(res.other_score)}），部署时可能认错；是同一个单位就不用管`
+      : ''
+    lastBind.value = { text, warn }
+    pushToast(warn ? 'warn' : 'success', warn ? `${text}，${warn}` : text)
     await refreshFullState(true)
   } catch (err) {
     pushToast('error', `绑卡失败: ${err instanceof Error ? err.message : ''}`)
@@ -447,7 +440,6 @@ async function onUnbind(unit: string): Promise<void> {
 
             <div v-if="lastBind" class="text-[12px] leading-relaxed space-y-0.5">
               <div class="text-[#5f7470]">{{ lastBind.text }}</div>
-              <div class="text-[#8ba09b]">分数 0.78 以上就算找得到这张卡</div>
               <div v-if="lastBind.warn" class="text-[#c9893f]">{{ lastBind.warn }}</div>
             </div>
           </div>
