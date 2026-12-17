@@ -3,12 +3,23 @@
 Translates passive low-level mouse & keyboard input (`RawInputEvent`) together with
 the current `ViewportGeometry`, `CardDetector`, `MapProjector`, `BattleStateStore`,
 and `OcrService` into structured `AxisAction` entries:
-- Two-stage deployment gesture: card-bar press -> drag to map tile (`side=True`)
-  -> orientation swipe (`atan2`) -> `deploy` action; right-click / ESC / top-cancel
-  aborts cleanly back to `IDLE`.
-- Unit skill (`E`) and retreat (`Q`): map click (`side=False`) selects context
-  (resolved via internal `deployed_map`, `state_store.deployed`, or `ocr.name`),
-  then `E` emits `skill` and `Q` emits `retreat` while updating `deployed_map`.
+- 部署：卡牌栏按下 -> 拖到地图格子松手（`side=True`）-> 划方向（`atan2`）。
+  手势只说明"想部署"，成没成看画面（用户 2026-12-15 定）：
+  * 松手后等子弹时间结束：要调朝向的单位放上去后一直在子弹时间里，等你划方向；
+    子弹时间结束时卡用掉了 = 不用调朝向的单位放好了（按松手那帧记、不带朝向）；
+    卡还亮着 = 没放成 / 调朝向时取消了，不记。
+  * 划完方向后看卡：用掉了（离开待部署区或进了再部署）才按划完那帧记，到时间还亮着不记。
+  * 等划方向时又在卡牌栏按到一张卡 = 重新拿卡。
+  * 认不出卡、判不了成败的，不记，写日志。
+  右键 / ESC / 顶部取消区直接回到 `IDLE`。
+- 技能 / 撤退：先点地图选中干员（`side=False`，名字从 `deployed_map`、`state_store.deployed`
+  或 `ocr.name` 找），再按 E / Q，或用鼠标点菱形面板上的技能 / 撤退按钮（位置按关卡地图数据算，
+  `MapProjector.skill_button` / `retreat_button`）。同样只当"想做"，看画面才记（用户 2026-12-17 定）：
+  * 按下时要在子弹时间里（选中了干员），否则不算；
+  * 鼠标点技能按钮时，按钮下面要有 READY 标签（没技能的单位那里是空地，点了只会取消选中）；
+  * 之后 0.3 秒内退出子弹时间才算生效（和执行轴按 E / Q 的判法一样）；
+  * 撤退还要看到这个干员的卡回到待部署区。
+  判不了的不记，写日志。
 """
 
 from __future__ import annotations
@@ -16,6 +27,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable
 from typing import Literal
 
@@ -24,6 +36,7 @@ import numpy as np
 from wwr.domain.axis import AxisAction, Direction
 from wwr.domain.geometry import ViewportGeometry
 from wwr.perception.card_detector import CardDetector
+from wwr.perception.hud_detector import skill_ready_label_visible
 from wwr.perception.map_projector import MapProjector
 from wwr.perception.ocr_service import OcrService
 from wwr.platform.input_listener import (
@@ -34,17 +47,27 @@ from wwr.platform.input_listener import (
     RawInputEvent,
 )
 
+from .primitives import KEY_CONFIRM
 from .state_store import BattleStateStore
+from .verifier import ActionVerifier
 
 logger = logging.getLogger("wwr.engine.recorder")
 
 RecorderState = Literal["IDLE", "DRAGGING_CARD", "AWAITING_ORIENT"]
+UnitButton = Literal["skill", "retreat"]
 
 DRAG_MIN_PX: float = 24.0
 CARD_BAR_HEIGHT_RATIO: float = 0.22
 TOP_CANCEL_X0: float = 0.56
 TOP_CANCEL_X1: float = 0.72
 TOP_CANCEL_Y1: float = 0.10
+# 看卡判部署成败最多等多久：和执行轴一样（verifier.wait_target_card_consumed 的 0.9 秒）
+CARD_JUDGE_TIMEOUT_S: float = 0.9
+JUDGE_POLL_S: float = 0.03
+# 点在技能 / 撤退按钮上的判定圈半径：1280 宽画面下的像素（1920 宽下 90 像素，按钮约 200 像素宽）。
+# 望的"显示攻击范围"方格按钮在技能按钮右边约 190 像素（1920 宽），在圈外。
+UNIT_BUTTON_HIT_REF_PX: float = 60.0
+_ACTION_LABEL = {"skill": "技能", "retreat": "撤退"}
 
 
 def _is_card_bar(ry: float, geom: ViewportGeometry) -> bool:
@@ -80,6 +103,9 @@ class AxisRecorder:
         on_action: Callable[[AxisAction], None],
         listener: LowLevelInputListener | None = None,
         scope_units_fn: Callable[[], list[str] | None] | None = None,
+        verifier: ActionVerifier | None = None,
+        card_timeout_s: float = CARD_JUDGE_TIMEOUT_S,
+        poll_s: float = JUDGE_POLL_S,
     ) -> None:
         self._state_store = state_store
         self._get_frame_fn = get_frame_fn
@@ -91,6 +117,9 @@ class AxisRecorder:
         self._listener = listener
         self._owns_listener = listener is None
         self._scope_units_fn = scope_units_fn
+        self._verifier = verifier if verifier is not None else ActionVerifier(card_detector=card_detector)
+        self._card_timeout_s = max(0.0, float(card_timeout_s))
+        self._poll_s = max(0.001, float(poll_s))
 
         self._lock = threading.RLock()
         self._recording: bool = False
@@ -98,6 +127,7 @@ class AxisRecorder:
         self._state: RecorderState = "IDLE"
 
         # Pending deploy gesture state
+        self._gesture_id: int = 0  # 每次回到 IDLE / 重新拿卡都加 1，旧的看画面线程自己退出
         self._drag_start_px: tuple[int, int] | None = None
         self._pending_unit: str | None = None
         self._pending_pos: str | None = None
@@ -107,9 +137,15 @@ class AxisRecorder:
         self._idle_down_px: tuple[int, int] | None = None
         self._selected_pos: str | None = None
         self._selected_unit: str | None = None
+        # 在技能 / 撤退按钮上按下：(哪个按钮, 按下时在不在子弹时间, 按下时有没有 READY)
+        self._button_press: tuple[UnitButton, bool | None, bool | None] | None = None
 
         # Internal map of deployed tile -> unit name
         self._deployed_map: dict[str, str] = {}
+
+        # 看画面判部署成败的后台线程
+        self._judges: list[threading.Thread] = []
+        self._wake = threading.Event()  # 只用来可打断地睡；stop 时置位
 
     @property
     def recording(self) -> bool:
@@ -138,10 +174,12 @@ class AxisRecorder:
                 return
             self._recording = True
             self._recorded_count = 0
+            self._wake.clear()
             self._reset_gesture_locked()
             self._selected_pos = None
             self._selected_unit = None
             self._idle_down_px = None
+            self._button_press = None
             self._deployed_map = {}
             for dep in self._state_store.deployed():
                 if dep.pos and dep.unit:
@@ -171,6 +209,7 @@ class AxisRecorder:
             self._selected_pos = None
             self._selected_unit = None
             self._idle_down_px = None
+            self._button_press = None
             listener = self._listener
             owns = self._owns_listener
 
@@ -187,6 +226,24 @@ class AxisRecorder:
                     if self._listener is listener:
                         self._listener = None
 
+        # 划完方向、正在看卡的那几条让它看完（最多 card_timeout_s），等子弹时间的线程已随手势作废退出
+        self.wait_judges(self._card_timeout_s + 1.0)
+        self._wake.set()
+
+    def wait_judges(self, timeout_s: float = 5.0) -> bool:
+        """等所有看画面判部署的线程结束；全结束返回 True。"""
+        deadline = time.monotonic() + max(0.0, float(timeout_s))
+        while True:
+            with self._lock:
+                self._judges = [t for t in self._judges if t.is_alive()]
+                pending = list(self._judges)
+            if not pending:
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                return False
+            pending[0].join(timeout=remaining)
+
     def _on_listener_event(self, evt: RawInputEvent) -> None:
         with self._lock:
             if not self._recording:
@@ -195,6 +252,7 @@ class AxisRecorder:
 
     def _reset_gesture_locked(self) -> None:
         self._state = "IDLE"
+        self._gesture_id += 1
         self._drag_start_px = None
         self._pending_unit = None
         self._pending_pos = None
@@ -234,17 +292,26 @@ class AxisRecorder:
                     return dep.unit
         return self._current_ocr_name()
 
+    def _scope(self) -> list[str] | None:
+        return self._scope_units_fn() if self._scope_units_fn is not None else None
+
     def _identify_card(self, rx: float, ry: float) -> str | None:
         frame = self._get_frame_fn()
         if frame is None or getattr(frame, "size", 0) == 0:
             return None
-        scope = self._scope_units_fn() if self._scope_units_fn is not None else None
         try:
             return self._card_detector.identify_card_at(
-                frame, rx, ry, scope_units=scope, use_full_library=True
+                frame, rx, ry, scope_units=self._scope(), use_full_library=True
             )
         except Exception:
             logger.debug("CardDetector.identify_card_at failed", exc_info=True)
+            return None
+
+    def _card_consumed(self, unit: str) -> bool | None:
+        try:
+            return self._verifier.target_card_consumed(self._get_frame_fn(), unit, scope_units=self._scope())
+        except Exception:
+            logger.debug("target_card_consumed failed for %s", unit, exc_info=True)
             return None
 
     def _nearest_tile(self, rx: float, ry: float, *, side: bool) -> str | None:
@@ -254,6 +321,32 @@ class AxisRecorder:
         hit = proj.nearest_pos(rx, ry, side=side)
         return hit[0] if hit is not None else None
 
+    def _unit_button_at(self, rx: float, ry: float, geom: ViewportGeometry) -> UnitButton | None:
+        """点的位置落在选中干员的技能 / 撤退按钮判定圈里就返回是哪个。"""
+        proj = self._projector_fn()
+        if proj is None:
+            return None
+        radius = UNIT_BUTTON_HIT_REF_PX * geom.content_w / 1280.0
+        for kind, (bx, by) in (("skill", proj.skill_button), ("retreat", proj.retreat_button)):
+            if math.hypot((rx - bx) * geom.content_w, (ry - by) * geom.content_h) <= radius:
+                return kind  # type: ignore[return-value]
+        return None
+
+    def _bullet_now(self) -> bool | None:
+        """最新画面是不是子弹时间；倍速键看不清返回 None。"""
+        hud = self._state_store.hud()
+        return bool(hud.bullet) if hud.speed_drawn else None
+
+    def _skill_ready_now(self) -> bool | None:
+        proj = self._projector_fn()
+        if proj is None:
+            return None
+        try:
+            return skill_ready_label_visible(self._get_frame_fn(), proj.skill_button)
+        except Exception:
+            logger.debug("skill_ready_label_visible failed", exc_info=True)
+            return None
+
     def _emit(self, action: AxisAction) -> AxisAction:
         try:
             self._on_action(action)
@@ -261,14 +354,34 @@ class AxisRecorder:
             logger.exception("on_action callback failed for recorded action %s", action.id)
         return action
 
+    def _spawn_judge(self, target: Callable[..., None], *args: object) -> None:
+        t = threading.Thread(target=target, args=args, name="wwr-record-judge", daemon=True)
+        with self._lock:
+            self._judges = [j for j in self._judges if j.is_alive()]
+            self._judges.append(t)
+        t.start()
+
+    def _record_deploy_locked(
+        self, frame: int, unit: str, pos: str | None, direction: Direction | None
+    ) -> AxisAction:
+        action = AxisAction(frame=frame, kind="deploy", unit=unit, pos=pos, dir=direction)
+        if pos:
+            self._deployed_map[pos] = unit
+        self._recorded_count += 1
+        return action
+
     def process_event(self, evt: RawInputEvent) -> AxisAction | None:
-        """Process a single `RawInputEvent` synchronously (returns emitted `AxisAction` or None)."""
+        """Process a single `RawInputEvent` synchronously (returns emitted `AxisAction` or None).
+
+        部署、技能、撤退都要看画面判成败，结果由后台线程通过 ``on_action`` 送出，这里返回 None。
+        """
         emitted: AxisAction | None = None
 
         if evt.kind == "key_down":
+            bullet = self._bullet_now() if int(evt.vk) in (VK_E, VK_Q) else None
             with self._lock:
-                emitted = self._handle_key_down_locked(evt.vk)
-            return self._emit(emitted) if emitted is not None else None
+                self._handle_key_down_locked(evt.vk, bullet)
+            return None
 
         mapped = self._screen_to_ratio(evt.x, evt.y)
         if mapped is None:
@@ -287,23 +400,36 @@ class AxisRecorder:
             return None
 
         if evt.kind == "lbutton_down":
-            if self._state == "IDLE" and _is_card_bar(ry, geom):
+            state_now = self.state
+            if state_now in ("IDLE", "AWAITING_ORIENT") and _is_card_bar(ry, geom):
                 # Identify card outside the state lock so OpenCV matching never stalls readers
                 unit = self._identify_card(rx, ry)
                 with self._lock:
-                    if self._state == "IDLE":
+                    if self._state == "IDLE" or (self._state == "AWAITING_ORIENT" and unit is not None):
+                        if self._state == "AWAITING_ORIENT":
+                            logger.info(
+                                "录轴：等划方向时又在卡牌栏拿了 %s，上一次拖卡（%s→%s）没等到结果，不记",
+                                unit, self._pending_unit, self._pending_pos,
+                            )
+                        self._reset_gesture_locked()
                         self._state = "DRAGGING_CARD"
                         self._drag_start_px = (int(evt.x), int(evt.y))
                         self._pending_unit = unit
-                        self._pending_pos = None
-                        self._orient_down_px = None
                         self._idle_down_px = None
                         self._selected_pos = None
                         self._selected_unit = None
-                return None
+                        return None
 
+            press: tuple[UnitButton, bool | None, bool | None] | None = None
+            if state_now == "IDLE" and not _is_card_bar(ry, geom):
+                button = self._unit_button_at(rx, ry, geom)
+                if button is not None:
+                    ready = self._skill_ready_now() if button == "skill" else None
+                    press = (button, self._bullet_now(), ready)
             with self._lock:
                 self._handle_lbutton_down_locked(evt.x, evt.y, rx, ry, geom)
+                if self._state == "IDLE":
+                    self._button_press = press
             return None
 
         if evt.kind == "lbutton_up":
@@ -313,51 +439,41 @@ class AxisRecorder:
 
         return None
 
-    def _handle_key_down_locked(self, vk: int) -> AxisAction | None:
+    def _handle_key_down_locked(self, vk: int, bullet: bool | None) -> None:
         code = int(vk)
         if code == VK_ESC:
             if self._state in ("DRAGGING_CARD", "AWAITING_ORIENT"):
                 self._reset_gesture_locked()
             else:
                 self._idle_down_px = None
+                self._button_press = None
                 self._selected_pos = None
                 self._selected_unit = None
-            return None
+            return
 
         if self._state != "IDLE":
-            return None
-
+            return
         if code == VK_E:
-            unit = self._selected_unit or self._current_ocr_name()
-            pos = self._selected_pos
-            if not unit and not pos:
-                return None
-            frame = max(0, int(self._state_store.clock().frame))
-            action = AxisAction(frame=frame, kind="skill", unit=unit, pos=pos)
-            self._selected_pos = None
-            self._selected_unit = None
-            self._recorded_count += 1
-            return action
+            self._start_unit_action_locked("skill", "按 E", bullet)
+        elif code == VK_Q:
+            self._start_unit_action_locked("retreat", "按 Q", bullet)
 
-        if code == VK_Q:
-            unit = self._selected_unit or self._current_ocr_name()
-            pos = self._selected_pos
-            if not unit and not pos:
-                return None
-            frame = max(0, int(self._state_store.clock().frame))
-            action = AxisAction(frame=frame, kind="retreat", unit=unit, pos=pos)
-            if pos and pos in self._deployed_map:
-                self._deployed_map.pop(pos, None)
-            elif unit:
-                stale_keys = [k for k, v in self._deployed_map.items() if v == unit]
-                for k in stale_keys:
-                    self._deployed_map.pop(k, None)
-            self._selected_pos = None
-            self._selected_unit = None
-            self._recorded_count += 1
-            return action
-
-        return None
+    def _start_unit_action_locked(self, kind: UnitButton, via: str, bullet: bool | None) -> None:
+        """选中干员后按了 E / Q 或点了按钮：先当候选，后台看画面判生没生效。"""
+        unit = self._selected_unit or self._current_ocr_name()
+        pos = self._selected_pos
+        self._selected_pos = None
+        self._selected_unit = None
+        if not unit and not pos:
+            return
+        what = _ACTION_LABEL[kind]
+        frame = max(0, int(self._state_store.clock().frame))
+        if bullet is not True:
+            why = "看不清倍速键" if bullet is None else "没在子弹时间（没选中干员）"
+            logger.warning("录轴：%s %s（%s，第 %d 帧）时%s，不记", what, unit or pos, via, frame, why)
+            return
+        seq = int(self._state_store.hud().pkt_seq)
+        self._spawn_judge(self._judge_unit_action, kind, via, unit, pos, frame, seq)
 
     def _handle_lbutton_down_locked(
         self,
@@ -404,6 +520,12 @@ class AxisRecorder:
             self._pending_pos = self._nearest_tile(rx, ry, side=True)
             self._state = "AWAITING_ORIENT"
             self._orient_down_px = None
+            release_frame = max(0, int(self._state_store.clock().frame))
+            release_seq = int(self._state_store.hud().pkt_seq)
+            self._spawn_judge(
+                self._watch_drop,
+                self._gesture_id, self._pending_unit, self._pending_pos, release_frame, release_seq,
+            )
             return None
 
         if self._state == "AWAITING_ORIENT":
@@ -423,22 +545,18 @@ class AxisRecorder:
             frame = max(0, int(self._state_store.clock().frame))
             unit = self._pending_unit
             pos = self._pending_pos
-            action = AxisAction(
-                frame=frame,
-                kind="deploy",
-                unit=unit,
-                pos=pos,
-                dir=direction,
-            )
-            if pos and unit:
-                self._deployed_map[pos] = unit
-            self._recorded_count += 1
             self._reset_gesture_locked()
-            return action
+            if not unit:
+                logger.warning("录轴：没认出拖的是哪张卡（%s，朝%s，第 %d 帧），这次部署不记", pos, direction, frame)
+                return None
+            self._spawn_judge(self._judge_swipe, unit, pos, direction, frame)
+            return None
 
         # IDLE state: map click selects deployed operator context for E / Q
         down_px = self._idle_down_px
         self._idle_down_px = None
+        press = self._button_press
+        self._button_press = None
         if down_px is None or _is_card_bar(ry, geom):
             return None
         if _is_top_cancel(rx, ry):
@@ -448,8 +566,158 @@ class AxisRecorder:
         if math.hypot(int(x) - down_px[0], int(y) - down_px[1]) >= DRAG_MIN_PX:
             return None
 
+        # 选中干员后点在技能 / 撤退按钮上（按下时在子弹时间里）
+        if press is not None and press[1] is True and self._unit_button_at(rx, ry, geom) == press[0]:
+            kind, bullet, ready = press
+            if kind == "skill" and ready is not True:
+                logger.warning(
+                    "录轴：点了技能按钮的位置，但下面没看到 READY（%s，第 %d 帧），不记",
+                    self._selected_unit or self._selected_pos or "没认出是谁",
+                    max(0, int(self._state_store.clock().frame)),
+                )
+                return None
+            self._start_unit_action_locked(kind, "点" + _ACTION_LABEL[kind] + "按钮", bullet)
+            return None
+
         pos = self._nearest_tile(rx, ry, side=False)
         unit = self._lookup_unit_at_pos(pos)
         self._selected_pos = pos
         self._selected_unit = unit
         return None
+
+    # ---- 看画面判部署（后台线程） ----
+    def _gesture_alive(self, gid: int) -> bool:
+        with self._lock:
+            return self._gesture_id == gid and self._state == "AWAITING_ORIENT"
+
+    def _fresh_bullet(self, after_seq: int) -> bool | None:
+        """松手之后的新画面里是不是子弹时间；还没新画面 / 倍速键看不清返回 None。"""
+        hud = self._state_store.hud()
+        if int(hud.pkt_seq) <= after_seq or not hud.speed_drawn:
+            return None
+        return bool(hud.bullet)
+
+    def _judge_swipe(self, unit: str, pos: str | None, direction: Direction, frame: int) -> None:
+        """划完方向：最多看 card_timeout_s，卡用掉了才记。"""
+        deadline = time.monotonic() + self._card_timeout_s
+        while True:
+            if self._card_consumed(unit) is True:
+                with self._lock:
+                    action = self._record_deploy_locked(frame, unit, pos, direction)
+                self._emit(action)
+                return
+            if time.monotonic() >= deadline:
+                logger.warning(
+                    "录轴：%s 划完方向（%s，朝%s，第 %d 帧）后卡还亮着，判部署没成，不记",
+                    unit, pos, direction, frame,
+                )
+                return
+            self._wake.wait(self._poll_s)
+
+    def _watch_drop(
+        self, gid: int, unit: str | None, pos: str | None, release_frame: int, release_seq: int
+    ) -> None:
+        """松手后：等子弹时间结束（要调朝向的单位会一直在子弹时间里，等划方向那边接手）。
+
+        子弹时间结束时还没划方向：卡用掉了 = 不用调朝向的单位放好了；卡还亮着 = 没放成或取消了。
+        """
+        while self._gesture_alive(gid):
+            if self._fresh_bullet(release_seq) is False:
+                verdict = self._judge_after_bullet(gid, unit, release_seq)
+                if verdict == "gone":
+                    return
+                if verdict == "consumed" and unit:
+                    with self._lock:
+                        if self._gesture_id != gid:
+                            return
+                        action = self._record_deploy_locked(release_frame, unit, pos, None)
+                        self._reset_gesture_locked()
+                    self._emit(action)
+                    return
+                if verdict == "bright":
+                    with self._lock:
+                        if self._gesture_id != gid:
+                            return
+                        self._reset_gesture_locked()
+                    logger.warning(
+                        "录轴：%s 拖到 %s（第 %d 帧）后退出子弹时间但卡还亮着，判没放成或取消了，不记",
+                        unit, pos, release_frame,
+                    )
+                    return
+                if verdict == "unknown_unit":
+                    with self._lock:
+                        if self._gesture_id != gid:
+                            return
+                        self._reset_gesture_locked()
+                    logger.warning(
+                        "录轴：没认出拖的是哪张卡（%s，第 %d 帧），退出子弹时间后判不了成败，不记",
+                        pos, release_frame,
+                    )
+                    return
+                # verdict == "bullet_again"：又回到子弹时间（在调朝向），接着等
+            self._wake.wait(self._poll_s)
+
+    def _judge_after_bullet(self, gid: int, unit: str | None, release_seq: int) -> str:
+        if not unit:
+            return "unknown_unit"
+        deadline = time.monotonic() + self._card_timeout_s
+        while True:
+            if not self._gesture_alive(gid):
+                return "gone"
+            if self._fresh_bullet(release_seq) is True:
+                return "bullet_again"
+            if self._card_consumed(unit) is True:
+                return "consumed"
+            if time.monotonic() >= deadline:
+                return "bright"
+            self._wake.wait(self._poll_s)
+
+    def _judge_unit_action(
+        self, kind: UnitButton, via: str, unit: str | None, pos: str | None, frame: int, seq: int
+    ) -> None:
+        """技能 / 撤退：KEY_CONFIRM 内退出子弹时间才算生效；撤退还要看到卡回到待部署区。"""
+        what = _ACTION_LABEL[kind]
+        who = unit or pos
+        deadline = time.monotonic() + KEY_CONFIRM
+        while self._fresh_bullet(seq) is not False:
+            if time.monotonic() >= deadline:
+                logger.warning(
+                    "录轴：%s %s（%s，第 %d 帧）后 %.1f 秒内没退出子弹时间，判没生效，不记",
+                    what, who, via, frame, KEY_CONFIRM,
+                )
+                return
+            self._wake.wait(self._poll_s)
+
+        if kind == "retreat":
+            if not unit:
+                logger.warning("录轴：撤退 %s（%s，第 %d 帧）不知道是哪个干员，看不了卡，不记", pos, via, frame)
+                return
+            deadline = time.monotonic() + self._card_timeout_s
+            while True:
+                if self._card_back(unit) is True:
+                    break
+                if time.monotonic() >= deadline:
+                    logger.warning(
+                        "录轴：撤退 %s（%s，第 %d 帧）后没看到它的卡回到待部署区，判撤退没成，不记",
+                        unit, via, frame,
+                    )
+                    return
+                self._wake.wait(self._poll_s)
+
+        with self._lock:
+            action = AxisAction(frame=frame, kind=kind, unit=unit, pos=pos)
+            if kind == "retreat":
+                if pos and pos in self._deployed_map:
+                    self._deployed_map.pop(pos, None)
+                elif unit:
+                    for k in [k for k, v in self._deployed_map.items() if v == unit]:
+                        self._deployed_map.pop(k, None)
+            self._recorded_count += 1
+        self._emit(action)
+
+    def _card_back(self, unit: str) -> bool | None:
+        try:
+            return self._verifier.target_card_present(self._get_frame_fn(), unit, scope_units=self._scope())
+        except Exception:
+            logger.debug("target_card_present failed for %s", unit, exc_info=True)
+            return None

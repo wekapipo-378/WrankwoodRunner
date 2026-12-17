@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
+import time
 from pathlib import Path
 from typing import Any
 
@@ -140,6 +142,57 @@ def _set_frame(store: BattleStateStore, frame: int, *, seq: int = 1) -> None:
     )
 
 
+def _set_hud(store: BattleStateStore, frame: int, *, seq: int, bullet: bool) -> None:
+    """新的一张画面：帧号 + 倍速键是不是子弹时间。"""
+    store.update_tick(
+        HudSnapshot(
+            pkt_seq=seq,
+            sample_ts=float(seq),
+            running=True,
+            pause_drawn=True,
+            speed_m=0.2 if bullet else 1.0,
+            bullet=bullet,
+            speed_drawn=True,
+        ),
+        ClockSnapshot(pkt_seq=seq, sample_ts=float(seq), frame=frame, in_battle=True, running=True),
+    )
+
+
+def _wait_until(pred: Any, timeout_s: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if pred():
+            return True
+        time.sleep(0.005)
+    return bool(pred())
+
+
+class _FakeVerifier:
+    """假的看卡：consumed=True 卡用掉了，False 还亮着，None 看不清；present=卡在不在待部署区。"""
+
+    def __init__(self) -> None:
+        self.consumed: bool | None = False
+        self.present: bool | None = None
+
+    def target_card_consumed(self, _frame: Any, _unit: Any, scope_units: Any = None) -> bool | None:
+        return self.consumed
+
+    def target_card_present(self, _frame: Any, _unit: Any, scope_units: Any = None) -> bool | None:
+        return self.present
+
+
+def _paint_ready_label(frame: np.ndarray, skill_button: tuple[float, float]) -> np.ndarray:
+    """在技能按钮下面画一条黄绿色 READY 标签（BGR）。"""
+    out = frame.copy()
+    h, w = out.shape[:2]
+    sx, sy = skill_button
+    x0, x1 = int((sx - 0.03) * w), int((sx + 0.05) * w)
+    y0, y1 = int((sy + 0.095) * h), int((sy + 0.135) * h)
+    out[y0:y1, x0:x1] = (60, 230, 200)
+    out.setflags(write=False)
+    return out
+
+
 class _FakeCaptureBus:
     def __init__(self, frame: np.ndarray, geom: ViewportGeometry) -> None:
         self.hwnd = 12345
@@ -149,6 +202,9 @@ class _FakeCaptureBus:
 
     def latest(self) -> FramePacket:
         return self._pkt
+
+    def set_frame(self, frame: np.ndarray) -> None:
+        self._pkt = FramePacket(seq=self._pkt.seq + 1, timespan_s=1.0, mono_s=1.0, bgr=frame, geom=self._pkt.geom)
 
     def subscribe_ticks(self, maxsize: int = 256) -> queue.Queue[RoiTick]:
         q: queue.Queue[RoiTick] = queue.Queue(maxsize=maxsize)
@@ -343,22 +399,29 @@ class TestAxisRecorderStateMachine:
         _set_frame(store, 120)
 
         emitted: list[AxisAction] = []
+        verifier = _FakeVerifier()
+        frame_ref = [frame]
         recorder = AxisRecorder(
             state_store=store,
-            get_frame_fn=lambda: frame,
+            get_frame_fn=lambda: frame_ref[0],
             get_geom_fn=lambda: geom,
             card_detector=det,
             projector_fn=lambda: proj,
             ocr_service=None,
             on_action=emitted.append,
+            verifier=verifier,  # type: ignore[arg-type]
+            card_timeout_s=0.15,
+            poll_s=0.005,
         )
         return {
+            "verifier": verifier,
             "recorder": recorder,
             "store": store,
             "geom": geom,
             "proj": proj,
             "clicks": clicks,
             "emitted": emitted,
+            "frame_ref": frame_ref,
         }
 
     @pytest.mark.parametrize(
@@ -387,11 +450,14 @@ class TestAxisRecorderStateMachine:
         rec.process_event(RawInputEvent("lbutton_up", x=tx, y=ty))
         assert rec.state == "AWAITING_ORIENT"
 
+        h["verifier"].consumed = True
         rec.process_event(RawInputEvent("lbutton_down", x=tx, y=ty))
-        action = rec.process_event(RawInputEvent("lbutton_up", x=tx + dx, y=ty + dy))
-
+        assert rec.process_event(RawInputEvent("lbutton_up", x=tx + dx, y=ty + dy)) is None
         assert rec.state == "IDLE"
-        assert action is not None
+        assert rec.wait_judges()
+
+        assert len(h["emitted"]) == 1
+        action = h["emitted"][0]
         assert action.kind == "deploy"
         assert action.frame == 120
         assert action.unit == "桃金娘"
@@ -451,36 +517,41 @@ class TestAxisRecorderStateMachine:
         tx_side, ty_side = geom.map_ratio_to_screen(vs[0], vs[1])
         rec.process_event(RawInputEvent("lbutton_down", x=cx, y=cy))
         rec.process_event(RawInputEvent("lbutton_up", x=tx_side, y=ty_side))
+        h["verifier"].consumed = True
         rec.process_event(RawInputEvent("lbutton_down", x=tx_side, y=ty_side))
         rec.process_event(RawInputEvent("lbutton_up", x=tx_side + 80, y=ty_side))
+        assert rec.wait_judges()
 
-        # Advance clock to frame 300, click D2 (view_front) and press E -> skill
-        _set_frame(store, 300, seq=2)
+        # 第 300 帧：点 D2 选中（进子弹时间）再按 E，之后退出子弹时间 -> 记技能
         tx_front, ty_front = geom.map_ratio_to_screen(vf[0], vf[1])
         rec.process_event(RawInputEvent("lbutton_down", x=tx_front, y=ty_front))
         rec.process_event(RawInputEvent("lbutton_up", x=tx_front + 3, y=ty_front - 2))
-        skill_act = rec.process_event(RawInputEvent("key_down", vk=VK_E))
-
-        assert skill_act is not None
-        assert skill_act.kind == "skill"
-        assert skill_act.frame == 300
-        assert skill_act.unit == "桃金娘"
-        assert skill_act.pos == "D2"
-
-        # Pressing E again without re-selecting emits nothing
+        _set_hud(store, 300, seq=10, bullet=True)
         assert rec.process_event(RawInputEvent("key_down", vk=VK_E)) is None
+        _set_hud(store, 301, seq=11, bullet=False)
+        assert rec.wait_judges()
 
-        # Advance clock to frame 450, click D2 and press Q -> retreat
-        _set_frame(store, 450, seq=3)
+        skill_act = h["emitted"][-1]
+        assert (skill_act.kind, skill_act.frame, skill_act.unit, skill_act.pos) == ("skill", 300, "桃金娘", "D2")
+
+        # 没重新选中就再按 E：不记
+        rec.process_event(RawInputEvent("key_down", vk=VK_E))
+        assert rec.wait_judges()
+        assert len(h["emitted"]) == 2
+
+        # 第 450 帧：点 D2 再按 Q，退出子弹时间、卡回到待部署区 -> 记撤退
         rec.process_event(RawInputEvent("lbutton_down", x=tx_front, y=ty_front))
         rec.process_event(RawInputEvent("lbutton_up", x=tx_front, y=ty_front))
-        retreat_act = rec.process_event(RawInputEvent("key_down", vk=VK_Q))
+        _set_hud(store, 450, seq=12, bullet=True)
+        h["verifier"].present = True
+        rec.process_event(RawInputEvent("key_down", vk=VK_Q))
+        _set_hud(store, 451, seq=13, bullet=False)
+        assert rec.wait_judges()
 
-        assert retreat_act is not None
-        assert retreat_act.kind == "retreat"
-        assert retreat_act.frame == 450
-        assert retreat_act.unit == "桃金娘"
-        assert retreat_act.pos == "D2"
+        retreat_act = h["emitted"][-1]
+        assert (retreat_act.kind, retreat_act.frame, retreat_act.unit, retreat_act.pos) == (
+            "retreat", 450, "桃金娘", "D2",
+        )
         assert "D2" not in rec.deployed_map
         assert rec.recorded_count == 3
 
@@ -496,13 +567,306 @@ class TestAxisRecorderStateMachine:
         rec.process_event(RawInputEvent("lbutton_up", x=1600, y=900))
         assert rec.state == "IDLE"
         assert rec.process_event(RawInputEvent("key_down", vk=VK_E)) is None
+        assert rec.wait_judges()
+        assert h["emitted"] == []
 
         # OCR name fallback allows E even without prior deploy in deployed_map
         store.update_ocr(OcrSnapshot(seq=1, name="能天使"))
-        act = rec.process_event(RawInputEvent("key_down", vk=VK_E))
-        assert act is not None
+        _set_hud(store, 200, seq=5, bullet=True)
+        rec.process_event(RawInputEvent("key_down", vk=VK_E))
+        _set_hud(store, 201, seq=6, bullet=False)
+        assert rec.wait_judges()
+        act = h["emitted"][-1]
         assert act.kind == "skill"
         assert act.unit == "能天使"
+
+
+# ---------------------------------------------------------------------------
+# 4a. 录轴：鼠标点技能 / 撤退按钮、E / Q 都看画面判（用户 2026-12-17 定）
+# ---------------------------------------------------------------------------
+class TestAxisRecorderUnitButtons:
+    _make_harness = TestAxisRecorderStateMachine._make_harness
+
+    def _select(self, h: dict[str, Any], tile: str = "D2", *, frame: int = 300, seq: int = 10) -> None:
+        """点地图选中格子上的干员；之后画面进子弹时间。"""
+        rec: AxisRecorder = h["recorder"]
+        _, vf, _ = h["proj"].query(tile)
+        x, y = h["geom"].map_ratio_to_screen(vf[0], vf[1])
+        rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
+        rec.process_event(RawInputEvent("lbutton_up", x=x, y=y))
+        _set_hud(h["store"], frame, seq=seq, bullet=True)
+
+    def _click(self, h: dict[str, Any], ratio: tuple[float, float]) -> None:
+        rec: AxisRecorder = h["recorder"]
+        x, y = h["geom"].map_ratio_to_screen(*ratio)
+        rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
+        rec.process_event(RawInputEvent("lbutton_up", x=x + 2, y=y + 1))
+
+    def _with_deployed(self, h: dict[str, Any]) -> None:
+        h["recorder"]._deployed_map["D2"] = "桃金娘"
+
+    def test_click_skill_button_with_ready_then_bullet_exit_records_skill(self) -> None:
+        h = self._make_harness()
+        self._with_deployed(h)
+        proj: MapProjector = h["proj"]
+        h["frame_ref"][0] = _paint_ready_label(h["frame_ref"][0], proj.skill_button)
+        self._select(h)
+        self._click(h, proj.skill_button)
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert h["recorder"].wait_judges()
+        act = h["emitted"][-1]
+        assert (act.kind, act.frame, act.unit, act.pos) == ("skill", 300, "桃金娘", "D2")
+        assert h["recorder"].recorded_count == 1
+
+    def test_click_skill_button_but_bullet_stays_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        self._with_deployed(h)
+        proj: MapProjector = h["proj"]
+        h["frame_ref"][0] = _paint_ready_label(h["frame_ref"][0], proj.skill_button)
+        self._select(h)
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            self._click(h, proj.skill_button)
+            _set_hud(h["store"], 301, seq=11, bullet=True)  # 还在子弹时间：没生效
+            assert h["recorder"].wait_judges()
+        assert h["emitted"] == []
+        assert "没退出子弹时间" in caplog.text
+
+    def test_click_skill_spot_without_ready_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        # 没技能的单位那里是空地（或技能没转好）：点了不记
+        h = self._make_harness()
+        self._with_deployed(h)
+        self._select(h)
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            self._click(h, h["proj"].skill_button)
+            _set_hud(h["store"], 301, seq=11, bullet=False)
+            assert h["recorder"].wait_judges()
+        assert h["emitted"] == []
+        assert "READY" in caplog.text
+
+    def test_click_button_spot_when_nothing_selected_is_plain_click(self) -> None:
+        h = self._make_harness()
+        self._with_deployed(h)
+        proj: MapProjector = h["proj"]
+        h["frame_ref"][0] = _paint_ready_label(h["frame_ref"][0], proj.skill_button)
+        _set_hud(h["store"], 300, seq=10, bullet=False)  # 没在子弹时间 = 没选中干员
+        self._click(h, proj.skill_button)
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert h["recorder"].wait_judges()
+        assert h["emitted"] == []
+
+    def test_click_retreat_button_and_card_back_records_retreat(self) -> None:
+        h = self._make_harness()
+        self._with_deployed(h)
+        self._select(h, frame=450)
+        h["verifier"].present = True
+        self._click(h, h["proj"].retreat_button)
+        _set_hud(h["store"], 451, seq=11, bullet=False)
+        assert h["recorder"].wait_judges()
+        act = h["emitted"][-1]
+        assert (act.kind, act.frame, act.unit, act.pos) == ("retreat", 450, "桃金娘", "D2")
+        assert "D2" not in h["recorder"].deployed_map
+
+    def test_click_retreat_but_card_not_back_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        self._with_deployed(h)
+        self._select(h, frame=450)
+        h["verifier"].present = False
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            self._click(h, h["proj"].retreat_button)
+            _set_hud(h["store"], 451, seq=11, bullet=False)
+            assert h["recorder"].wait_judges()
+        assert h["emitted"] == []
+        assert h["recorder"].deployed_map["D2"] == "桃金娘"
+        assert "卡回到待部署区" in caplog.text
+
+    def test_press_e_without_bullet_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        self._with_deployed(h)
+        rec: AxisRecorder = h["recorder"]
+        _, vf, _ = h["proj"].query("D2")
+        x, y = h["geom"].map_ratio_to_screen(vf[0], vf[1])
+        rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
+        rec.process_event(RawInputEvent("lbutton_up", x=x, y=y))
+        _set_hud(h["store"], 300, seq=10, bullet=False)  # 点了但游戏没选中
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            rec.process_event(RawInputEvent("key_down", vk=VK_E))
+            assert rec.wait_judges()
+        assert h["emitted"] == []
+        assert "没在子弹时间" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# 4b. 录轴看画面判部署（用户 2026-12-15 定）
+# ---------------------------------------------------------------------------
+class TestAxisRecorderDeployJudge:
+    _make_harness = TestAxisRecorderStateMachine._make_harness
+
+    def _drop(self, h: dict[str, Any], tile: str = "D2", card: int = 0) -> tuple[int, int]:
+        """拖卡到格子上松手，返回格子在屏幕上的坐标。"""
+        rec: AxisRecorder = h["recorder"]
+        geom: ViewportGeometry = h["geom"]
+        _, _, vs = h["proj"].query(tile)
+        cx, cy = geom.map_ratio_to_screen(*h["clicks"][card])
+        tx, ty = geom.map_ratio_to_screen(vs[0], vs[1])
+        rec.process_event(RawInputEvent("lbutton_down", x=cx, y=cy))
+        rec.process_event(RawInputEvent("lbutton_up", x=tx, y=ty))
+        assert rec.state == "AWAITING_ORIENT"
+        return tx, ty
+
+    def test_swipe_but_card_still_bright_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        tx, ty = self._drop(h)
+        h["verifier"].consumed = False
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            rec.process_event(RawInputEvent("lbutton_down", x=tx, y=ty))
+            rec.process_event(RawInputEvent("lbutton_up", x=tx + 90, y=ty))
+            assert rec.wait_judges()
+        assert h["emitted"] == []
+        assert rec.recorded_count == 0
+        assert rec.deployed_map == {}
+        assert "判部署没成" in caplog.text
+
+    def test_no_orient_unit_recorded_at_release_frame_without_dir(self) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        store: BattleStateStore = h["store"]
+        self._drop(h)  # 第 120 帧松手
+        h["verifier"].consumed = True
+        _set_hud(store, 126, seq=2, bullet=False)  # 松手后退出子弹时间、卡用掉了
+        assert _wait_until(lambda: len(h["emitted"]) == 1)
+        act = h["emitted"][0]
+        assert (act.frame, act.kind, act.unit, act.pos, act.dir) == (120, "deploy", "桃金娘", "D2", None)
+        assert rec.state == "IDLE"
+        assert rec.recorded_count == 1
+        assert rec.deployed_map["D2"] == "桃金娘"
+
+    def test_drop_failed_card_bright_after_bullet_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        store: BattleStateStore = h["store"]
+        self._drop(h)
+        h["verifier"].consumed = False
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            _set_hud(store, 125, seq=2, bullet=False)
+            assert _wait_until(lambda: rec.state == "IDLE")
+            assert rec.wait_judges()
+        assert h["emitted"] == []
+        assert "没放成或取消了" in caplog.text
+
+    def test_stale_hud_before_release_does_not_judge(self) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        self._drop(h)  # 松手时最新画面 seq=1、不是子弹时间：是旧画面，不能拿来判
+        h["verifier"].consumed = False
+        time.sleep(0.3)
+        assert rec.state == "AWAITING_ORIENT"
+        assert h["emitted"] == []
+
+    def test_orient_unit_waits_in_bullet_then_swipe(self) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        store: BattleStateStore = h["store"]
+        tx, ty = self._drop(h)
+        h["verifier"].consumed = False  # 调朝向时卡还在
+        _set_hud(store, 121, seq=2, bullet=True)
+        time.sleep(0.3)
+        assert rec.state == "AWAITING_ORIENT"
+        assert h["emitted"] == []
+
+        _set_hud(store, 122, seq=3, bullet=True)
+        rec.process_event(RawInputEvent("lbutton_down", x=tx, y=ty))
+        rec.process_event(RawInputEvent("lbutton_up", x=tx, y=ty - 90))
+        h["verifier"].consumed = True
+        assert rec.wait_judges()
+        act = h["emitted"][0]
+        assert (act.frame, act.unit, act.pos, act.dir) == (122, "桃金娘", "D2", "up")
+
+    def test_cancel_orient_by_tapping_elsewhere(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        store: BattleStateStore = h["store"]
+        tx, ty = self._drop(h)
+        h["verifier"].consumed = False
+        _set_hud(store, 121, seq=2, bullet=True)
+        # 点地图别处（没拖开）：游戏取消部署、卡回到待部署区、退出子弹时间
+        rec.process_event(RawInputEvent("lbutton_down", x=tx + 200, y=ty))
+        rec.process_event(RawInputEvent("lbutton_up", x=tx + 200, y=ty))
+        assert rec.state == "AWAITING_ORIENT"
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            _set_hud(store, 123, seq=3, bullet=False)
+            assert _wait_until(lambda: rec.state == "IDLE")
+            assert rec.wait_judges()
+        assert h["emitted"] == []
+        assert "没放成或取消了" in caplog.text
+
+    def test_last_counted_summon_card_gone_but_still_needs_orient(self) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        store: BattleStateStore = h["store"]
+        tx, ty = self._drop(h)
+        h["verifier"].consumed = True  # 次数用完，一松手卡就没了
+        _set_hud(store, 121, seq=2, bullet=True)  # 但还在子弹时间里等调朝向
+        time.sleep(0.3)
+        assert rec.state == "AWAITING_ORIENT"
+        assert h["emitted"] == []
+
+        _set_hud(store, 124, seq=3, bullet=True)
+        rec.process_event(RawInputEvent("lbutton_down", x=tx, y=ty))
+        rec.process_event(RawInputEvent("lbutton_up", x=tx - 90, y=ty))
+        assert rec.wait_judges()
+        act = h["emitted"][0]
+        assert (act.frame, act.dir) == (124, "left")
+        assert rec.recorded_count == 1
+
+    def test_bullet_ends_then_returns_keeps_waiting(self) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        store: BattleStateStore = h["store"]
+        self._drop(h)
+        h["verifier"].consumed = False
+        _set_hud(store, 121, seq=2, bullet=False)  # 松手瞬间还没进调朝向的子弹时间
+        _set_hud(store, 121, seq=3, bullet=True)
+        time.sleep(0.3)
+        assert rec.state == "AWAITING_ORIENT"
+        assert h["emitted"] == []
+
+    def test_repickup_card_while_awaiting_orient(self) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        geom: ViewportGeometry = h["geom"]
+        self._drop(h, card=0)
+        cx, cy = geom.map_ratio_to_screen(*h["clicks"][1])
+        rec.process_event(RawInputEvent("lbutton_down", x=cx, y=cy))
+        assert rec.state == "DRAGGING_CARD"
+        _, _, vs = h["proj"].query("C5")
+        tx, ty = geom.map_ratio_to_screen(vs[0], vs[1])
+        rec.process_event(RawInputEvent("lbutton_up", x=tx, y=ty))
+        assert rec.state == "AWAITING_ORIENT"
+        h["verifier"].consumed = True
+        rec.process_event(RawInputEvent("lbutton_down", x=tx, y=ty))
+        rec.process_event(RawInputEvent("lbutton_up", x=tx, y=ty + 90))
+        assert rec.wait_judges()
+        assert [(a.unit, a.pos, a.dir) for a in h["emitted"]] == [("银灰", "C5", "down")]
+
+    def test_unknown_card_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._make_harness()
+        rec: AxisRecorder = h["recorder"]
+        geom: ViewportGeometry = h["geom"]
+        _, _, vs = h["proj"].query("D2")
+        bx, by = geom.map_ratio_to_screen(0.10, 0.92)  # 卡牌栏高度、但那儿没有卡
+        tx, ty = geom.map_ratio_to_screen(vs[0], vs[1])
+        rec.process_event(RawInputEvent("lbutton_down", x=bx, y=by))
+        rec.process_event(RawInputEvent("lbutton_up", x=tx, y=ty))
+        assert rec.state == "AWAITING_ORIENT"
+        h["verifier"].consumed = True
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            rec.process_event(RawInputEvent("lbutton_down", x=tx, y=ty))
+            rec.process_event(RawInputEvent("lbutton_up", x=tx + 90, y=ty))
+            assert rec.wait_judges()
+        assert h["emitted"] == []
+        assert rec.state == "IDLE"
+        assert "没认出" in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -554,19 +918,30 @@ class TestWwrRuntimeRecordingIntegration:
         listener.feed_event(RawInputEvent("lbutton_up", x=tx_side, y=ty_side))
         listener.feed_event(RawInputEvent("lbutton_down", x=tx_side, y=ty_side))
         listener.feed_event(RawInputEvent("lbutton_up", x=tx_side + 85, y=ty_side))
+        # 部署成功：卡牌栏里只剩别的卡
+        other_frame, _ = _build_synthetic_card_frame([255 - pat_myrtle], width=1280, height=720)
+        bus.set_frame(other_frame)
+        recorder = rt.axis_recorder
+        assert recorder is not None
+        assert recorder.wait_judges()
 
-        # Feed click D2 + E (skill) at frame 210
-        _set_frame(rt.state_store, 210, seq=2)
+        # 第 210 帧：点 D2 选中（进子弹时间）+ E，之后退出子弹时间 -> 技能
         tx_front, ty_front = geom.map_ratio_to_screen(vf[0], vf[1])
         listener.feed_event(RawInputEvent("lbutton_down", x=tx_front, y=ty_front))
         listener.feed_event(RawInputEvent("lbutton_up", x=tx_front, y=ty_front))
+        _set_hud(rt.state_store, 210, seq=2, bullet=True)
         listener.feed_event(RawInputEvent("key_down", vk=VK_E))
+        _set_hud(rt.state_store, 211, seq=3, bullet=False)
+        assert recorder.wait_judges()
 
-        # Feed click D2 + Q (retreat) at frame 350
-        _set_frame(rt.state_store, 350, seq=3)
+        # 第 350 帧：点 D2 + Q，退出子弹时间、桃金娘的卡回到卡牌栏 -> 撤退
         listener.feed_event(RawInputEvent("lbutton_down", x=tx_front, y=ty_front))
         listener.feed_event(RawInputEvent("lbutton_up", x=tx_front, y=ty_front))
+        _set_hud(rt.state_store, 350, seq=4, bullet=True)
         listener.feed_event(RawInputEvent("key_down", vk=VK_Q))
+        bus.set_frame(frame)
+        _set_hud(rt.state_store, 351, seq=5, bullet=False)
+        assert recorder.wait_judges()
 
         state = rt.get_state_dict()
         assert state["recording"] is True

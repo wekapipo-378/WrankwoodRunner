@@ -781,3 +781,31 @@ class HudDetector:
             speed_drawn=speed_drawn,
             start_screen=bool(start_screen),
         )
+
+
+# ---- 选中干员后，技能按钮下面那条黄绿色 READY 标签 ----
+# 位置相对技能按钮中心（画面比例，和 map_projector.unit_button_ratios 同一套坐标）。
+# 2026-12-17 实机 1-7（望、玛恩纳，1920x1080）：框里 43% 是黄绿色；没技能的 Castle-3 是 0%。
+SKILL_READY_BOX: tuple[float, float, float, float] = (-0.05, 0.08, 0.07, 0.15)  # dx0, dy0, dx1, dy1
+SKILL_READY_HSV_LO: tuple[int, int, int] = (28, 120, 150)
+SKILL_READY_HSV_HI: tuple[int, int, int] = (48, 255, 255)
+SKILL_READY_MIN_FRAC: float = 0.15
+
+
+def skill_ready_label_visible(
+    frame_bgr: np.ndarray | None,
+    skill_button: tuple[float, float],
+) -> bool | None:
+    """技能按钮下面有没有 READY 标签：有 True，没有 False，没画面 / 框出了画面 None。"""
+    if frame_bgr is None or getattr(frame_bgr, "size", 0) == 0 or frame_bgr.ndim != 3:
+        return None
+    h, w = frame_bgr.shape[:2]
+    sx, sy = float(skill_button[0]), float(skill_button[1])
+    dx0, dy0, dx1, dy1 = SKILL_READY_BOX
+    x0, x1 = int(round((sx + dx0) * w)), int(round((sx + dx1) * w))
+    y0, y1 = int(round((sy + dy0) * h)), int(round((sy + dy1) * h))
+    if x0 < 0 or y0 < 0 or x1 > w or y1 > h or x1 - x0 < 4 or y1 - y0 < 4:
+        return None
+    hsv = cv2.cvtColor(np.ascontiguousarray(frame_bgr[y0:y1, x0:x1]), cv2.COLOR_BGR2HSV)
+    lime = cv2.inRange(hsv, SKILL_READY_HSV_LO, SKILL_READY_HSV_HI)
+    return float(np.count_nonzero(lime)) / float(lime.size) >= SKILL_READY_MIN_FRAC

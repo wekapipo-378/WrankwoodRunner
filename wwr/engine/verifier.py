@@ -136,6 +136,27 @@ class ActionVerifier:
             logger.warning("target_card_present failed for %s: %r", name, exc)
             return None
 
+    def target_card_consumed(
+        self,
+        frame_bgr: np.ndarray | FramePacket | None,
+        unit: str | None,
+        scope_units: Iterable[str] | None = None,
+    ) -> bool | None:
+        """只看一张画面的部署成败（规则同 ``wait_target_card_consumed``，录轴用）：
+
+        - ``True``：卡不在待部署区了，或还在但进了再部署（暗红冷却）；
+        - ``False``：卡还在、亮着；
+        - ``None``：看不清（没画面、卡牌栏被挡、没给干员名）。
+        """
+        frame = _unwrap_frame(frame_bgr)
+        name = str(unit or "").strip()
+        present = self.target_card_present(frame, name, scope_units=scope_units)
+        if present is None:
+            return None
+        if present is False:
+            return True
+        return self._target_card_cooling(frame, name, scope_units)
+
     def card_count(self, frame_bgr: np.ndarray | None) -> int | None:
         """Return visible deployment card count detected via flags, or None on error."""
         if frame_bgr is None or getattr(frame_bgr, "size", 0) == 0:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import os
 import time
@@ -44,7 +45,9 @@ from wwr.perception.map_projector import (
     clear_map_cache,
     convert_position,
     load_map_by_code,
+    map_wider_than_screen,
     transform_map_to_view,
+    unit_button_ratios,
 )
 from wwr.perception.ocr_service import (
     OcrService,
@@ -831,6 +834,63 @@ class TestMapProjector:
         assert set(payload["tile_types"].keys()) == {"tile_wall", "tile_road", "tile_floor"}
         # Payload must be cleanly JSON-serializable for FastAPI/WebUI
         assert json.loads(json.dumps(payload))["width"] == 10
+
+    @staticmethod
+    def _level_1_7_views() -> dict:
+        # 1-7 真实的两组镜头参数（levels.json），格子用样例地图
+        level = _make_sample_level()
+        level["view"] = [
+            [0.0, -4.809999942779541, -7.760000228881836],
+            [0.5975104617808145, -5.309999942779541, -8.642108289447187],
+        ]
+        level["tiles"][3][1] = {"tileKey": "tile_start", "heightType": 0, "buildableType": 0}
+        level["tiles"][3][8] = {"tileKey": "tile_end", "heightType": 0, "buildableType": 0}
+        return level
+
+    def test_unit_buttons_match_1_7_screenshot(self) -> None:
+        level = self._level_1_7_views()
+        assert map_wider_than_screen(level) is False
+        retreat, skill = unit_button_ratios(level)
+        # 1280x720 下算出撤退 (598, 219)、技能 (877, 420)；
+        # 1-7 旧截图里选中 Castle-3 时撤退图标在 (598, 212) 左右（按钮约 90 像素宽）
+        assert retreat[0] * 1280 == pytest.approx(598, abs=1)
+        assert retreat[1] * 720 == pytest.approx(219, abs=1)
+        assert skill[0] * 1280 == pytest.approx(877, abs=1)
+        assert skill[1] * 720 == pytest.approx(420, abs=1)
+        assert abs(retreat[0] * 1280 - 598) < 15 and abs(retreat[1] * 720 - 212) < 15
+
+        projector = MapProjector(level)
+        assert projector.retreat_button == retreat
+        assert projector.skill_button == skill
+
+    def test_unit_buttons_sit_on_both_sides_of_selected_unit(self) -> None:
+        level = self._level_1_7_views()
+        retreat, skill = unit_button_ratios(level)
+        # 选中的干员在两个按钮中间：撤退在它左上，技能在它右下
+        assert retreat[0] < skill[0]
+        assert retreat[1] < skill[1]
+
+    def test_unit_buttons_follow_camera_on_wide_maps(self) -> None:
+        narrow = self._level_1_7_views()
+        wide = copy.deepcopy(narrow)
+        width = 30
+        wide["width"] = width
+        for row in wide["tiles"]:
+            row.extend({"tileKey": "tile_floor", "heightType": 0, "buildableType": 0}
+                       for _ in range(width - len(row)))
+        wide["tiles"][3][1]["tileKey"] = "tile_floor"
+        wide["tiles"][3][0] = {"tileKey": "tile_start", "heightType": 0, "buildableType": 0}
+        wide["view"][0][0] = 3.0
+        assert map_wider_than_screen(wide) is True
+
+        retreat_n, skill_n = unit_button_ratios(narrow)
+        retreat_w, skill_w = unit_button_ratios(wide)
+        # 镜头往右挪了 3 格：两个按钮都跟着往右；斜视角下上下也会动一点，但比左右小得多
+        for wide_pt, narrow_pt in ((retreat_w, retreat_n), (skill_w, skill_n)):
+            dx = wide_pt[0] - narrow_pt[0]
+            dy = abs(wide_pt[1] - narrow_pt[1])
+            assert dx > 0.1
+            assert dy < dx / 2
 
 
 # ---------------------------------------------------------------------------

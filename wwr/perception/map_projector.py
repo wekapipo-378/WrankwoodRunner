@@ -101,18 +101,9 @@ def convert_position(pos: str, height: int, width: int) -> tuple[int, int]:
     return (x_col, y_row)
 
 
-def transform_map_to_view(
-    level: dict[str, Any],
-    side: bool,
-) -> list[list[tuple[float, float]]]:
-    """Project every map tile to normalized screen coordinates `(rx, ry)` in `[0, 1]`.
-
-    Always uses `CALIBRATED_ASPECT = 16 / 9` (forbids 1.6 recalculation on 16:10).
-    Returns a 2D list indexed as `view[row][col]` with shape `[height][width]`.
-    """
+def _camera_matrix(level: dict[str, Any], side: bool) -> np.ndarray:
+    """关卡镜头的投影矩阵：``side=False`` 是平时的视角，``side=True`` 是拿卡 / 选中干员时的斜视角。"""
     degree = math.pi / 180.0
-    height = int(level["height"])
-    width = int(level["width"])
     x, y, z = level["view"][1 if side else 0]
 
     transform = np.array(
@@ -151,11 +142,33 @@ def transform_map_to_view(
         ],
         dtype=np.float64,
     )
-    final = (
+    return (
         perspective @ rotate_x @ rotate_y @ transform
         if side
         else perspective @ rotate_x @ transform
     )
+
+
+def _project(final: np.ndarray, wx: float, wy: float, wz: float) -> tuple[float, float]:
+    """地图里的一点 ``(wx, wy, wz)`` -> 画面比例坐标 ``(rx, ry)``。"""
+    view = final @ np.array([wx, wy, wz, 1.0], dtype=np.float64)
+    view = view / view[3]
+    view = (view + 1.0) / 2.0
+    return (float(view[0]), float(1.0 - view[1]))
+
+
+def transform_map_to_view(
+    level: dict[str, Any],
+    side: bool,
+) -> list[list[tuple[float, float]]]:
+    """Project every map tile to normalized screen coordinates `(rx, ry)` in `[0, 1]`.
+
+    Always uses `CALIBRATED_ASPECT = 16 / 9` (forbids 1.6 recalculation on 16:10).
+    Returns a 2D list indexed as `view[row][col]` with shape `[height][width]`.
+    """
+    height = int(level["height"])
+    width = int(level["width"])
+    final = _camera_matrix(level, side)
 
     out: list[list[tuple[float, float]]] = []
     for i in range(height):
@@ -163,21 +176,57 @@ def transform_map_to_view(
         for j in range(width):
             tile = level["tiles"][i][j]
             height_type = float(tile.get("heightType", 0))
-            point = np.array(
-                [
+            row.append(
+                _project(
+                    final,
                     j - (width - 1) / 2.0,
                     (height - 1) / 2.0 - i,
                     height_type * -0.4,
-                    1.0,
-                ],
-                dtype=np.float64,
+                )
             )
-            view = final @ point
-            view = view / view[3]
-            view = (view + 1.0) / 2.0
-            row.append((float(view[0]), float(1.0 - view[1])))
         out.append(row)
     return out
+
+
+# ---- 选中场上干员后，菱形面板上撤退 / 技能按钮的位置 ----
+# 选中干员时镜头切到斜视角，并把这名干员挪到固定位置，所以同一关里两个按钮的位置是固定的，
+# 换一关会变。下面是按钮相对干员的位置（单位：格；高度和格子的 heightType * -0.4 同一套），
+# 撤退在左上、技能在右下，左右对称。数值是对游戏实测的几何量（思路参考 MAA，代码自己写）。
+# 2026-12-17 用 1-7 旧截图核对：算出撤退在 1280x720 的 (598, 219)，截图里图标在 (598, 212) 左右。
+UNIT_BUTTON_DX: float = 1.3143386840820312
+UNIT_BUTTON_DY: float = 1.314337134361267
+UNIT_BUTTON_DZ: float = -0.3967874050140381
+# 起点 / 终点格在平时视角下落在画面外（留 5% 余量）= 这一关的地图比一屏大，镜头会横向挪开
+MULTI_STAGE_MARGIN: float = 0.05
+
+
+def map_wider_than_screen(level: dict[str, Any]) -> bool:
+    """起点或终点格在平时视角下跑出画面（留 5% 余量）时返回 True。"""
+    front = transform_map_to_view(level, side=False)
+    lo, hi = -MULTI_STAGE_MARGIN, 1.0 + MULTI_STAGE_MARGIN
+    for i, raw_row in enumerate(level.get("tiles") or []):
+        for j, tile in enumerate(raw_row):
+            if str(tile.get("tileKey") or "") not in ("tile_start", "tile_end"):
+                continue
+            rx, ry = front[i][j]
+            if not (lo <= rx <= hi and lo <= ry <= hi):
+                return True
+    return False
+
+
+def unit_button_ratios(
+    level: dict[str, Any],
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """选中场上干员后，撤退、技能按钮中心的画面比例坐标 ``(撤退, 技能)``。
+
+    和格子一样按 16:9 算；16:10 画面换算到屏幕的方法也和格子一样。
+    地图比一屏大时，镜头横向挪开了平时视角的 x，按钮也跟着挪。
+    """
+    final = _camera_matrix(level, side=True)
+    shift = float(level["view"][0][0]) if map_wider_than_screen(level) else 0.0
+    retreat = _project(final, -UNIT_BUTTON_DX + shift, UNIT_BUTTON_DY, UNIT_BUTTON_DZ)
+    skill = _project(final, UNIT_BUTTON_DX + shift, -UNIT_BUTTON_DY, UNIT_BUTTON_DZ)
+    return retreat, skill
 
 
 class MapProjector:
@@ -195,6 +244,8 @@ class MapProjector:
         self.view_side: list[list[tuple[float, float]]] = transform_map_to_view(
             self._level, side=True
         )
+        # 选中场上干员后撤退 / 技能按钮的位置（画面比例，16:9）
+        self.retreat_button, self.skill_button = unit_button_ratios(self._level)
 
     @classmethod
     def from_code(
