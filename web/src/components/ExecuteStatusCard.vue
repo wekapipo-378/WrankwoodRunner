@@ -23,8 +23,8 @@ const emit = defineEmits<{
 
 const { busy, runtime, axis } = useWwrStore()
 
-// 0.2.0 先不开放录轴（录轴判定还没实机验证）；以后放开改成 true
-const RECORDING_ENABLED = false
+// 录轴按钮开关（用户 2026-12-17 要求放回）
+const RECORDING_ENABLED = true
 
 const timecode = computed(() => frameToTimecode(runtime.clock.frame))
 
