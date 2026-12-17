@@ -166,32 +166,48 @@ class RapidOcrEngine:
         engine = self._ensure_engine()
         if engine is None or self._api != "v3":
             return {}  # 老包没有 use_det=False，走带检测那条路
-        h, w = bgr.shape[:2]
         out: dict[str, tuple[str, float]] = {}
-        pad = max(2, int(round(h * 0.008)))
+        pad = max(2, int(round(bgr.shape[0] * 0.008)))
         with self._lock:
-            for key, x0, y0, x1, y1 in rows:
-                left = max(0, int(round(x0 * w)) - pad)
-                top = max(0, int(round(y0 * h)) - pad)
-                right = min(w, int(round(x1 * w)) + pad)
-                bottom = min(h, int(round(y1 * h)) + pad)
-                if right - left < 8 or bottom - top < 8:
-                    continue
-                crop = bgr[top:bottom, left:right]
-                try:
-                    res = engine(crop, use_det=False, use_cls=False)
-                except Exception:
-                    logger.debug("按行识别失败：%s", key, exc_info=True)
-                    continue
-                txts = getattr(res, "txts", None)
-                scores = getattr(res, "scores", None)
-                if not txts:
-                    continue
-                text = str(txts[0] or "").strip()
-                score = float(scores[0]) if scores is not None and len(scores) else 1.0
-                if text:
-                    out[key] = (text, score)
+            # rapidocr 3.x 会把 use_det / use_cls 记在引擎上：不还原的话，之后整屏读字也不找字了，
+            # 永远读空（2026-12-16 查到：详情页按行读过代号后，地图读字全是空的）
+            saved = (getattr(engine, "use_det", True), getattr(engine, "use_cls", True))
+            try:
+                self._rows_locked(engine, bgr, rows, pad, out)
+            finally:
+                engine.use_det, engine.use_cls = saved
         return out
+
+    def _rows_locked(
+        self,
+        engine: Any,
+        bgr: np.ndarray,
+        rows: list[tuple[str, float, float, float, float]],
+        pad: int,
+        out: dict[str, tuple[str, float]],
+    ) -> None:
+        h, w = bgr.shape[:2]
+        for key, x0, y0, x1, y1 in rows:
+            left = max(0, int(round(x0 * w)) - pad)
+            top = max(0, int(round(y0 * h)) - pad)
+            right = min(w, int(round(x1 * w)) + pad)
+            bottom = min(h, int(round(y1 * h)) + pad)
+            if right - left < 8 or bottom - top < 8:
+                continue
+            crop = bgr[top:bottom, left:right]
+            try:
+                res = engine(crop, use_det=False, use_cls=False)
+            except Exception:
+                logger.debug("按行识别失败：%s", key, exc_info=True)
+                continue
+            txts = getattr(res, "txts", None)
+            scores = getattr(res, "scores", None)
+            if not txts:
+                continue
+            text = str(txts[0] or "").strip()
+            score = float(scores[0]) if scores is not None and len(scores) else 1.0
+            if text:
+                out[key] = (text, score)
 
     def lines(self, bgr: np.ndarray | None) -> list[str]:
         return [r["text"] for r in self.recognize(bgr)]

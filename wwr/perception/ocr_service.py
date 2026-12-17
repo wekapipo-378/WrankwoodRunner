@@ -875,6 +875,16 @@ class OcrService:
             return OcrSnapshot(ts=time.monotonic())
 
     # ---- Mode 3: Text Boxes (Start Operation button fallback) ----
+    def read_line(self, img_bgr: np.ndarray) -> str:
+        """位置已知的一行字：只认字、不找字（RapidOCR 约 11 毫秒）；认不出返回空串。"""
+        if self._closed or img_bgr is None or getattr(img_bgr, "size", 0) == 0:
+            return ""
+        rapid = self._rapid
+        if rapid is not None and rapid.available and getattr(rapid, "_api", "") == "v3":
+            got = rapid.recognize_rows(np.ascontiguousarray(img_bgr), [("line", 0.0, 0.0, 1.0, 1.0)])
+            return got["line"][0] if "line" in got else ""
+        return "".join(str(b.get("text") or "") for b in self.ocr_text_boxes(img_bgr))
+
     def ocr_text_boxes(
         self,
         frame_bgr: np.ndarray,
