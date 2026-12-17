@@ -472,6 +472,17 @@ def create_app(
         except NavConfigError as exc:
             raise _bad_request(str(exc)) from exc
 
+    @app.get("/api/foreground-policy")
+    def get_foreground_policy() -> dict[str, Any]:
+        return runtime.get_foreground_policy()
+
+    @app.put("/api/foreground-policy")
+    def put_foreground_policy(payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return runtime.set_foreground_policy(str(payload.get("policy", "")))
+        except ValueError as exc:
+            raise _bad_request(str(exc)) from exc
+
     @app.get("/api/frame-overlay")
     def get_frame_overlay() -> dict[str, Any]:
         return runtime.get_frame_overlay_config()

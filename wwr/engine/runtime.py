@@ -102,6 +102,7 @@ class WwrRuntime(
         self._axes_dir = os.path.abspath(axes_dir) if axes_dir is not None else os.path.join(app_root(), "axes")
         self._levels_path = levels_path if levels_path is not None else LEVELS_PATH
         self._nav_dev_path = os.path.join(app_root(), "out", "nav_dev.json")
+        self._foreground_path = os.path.join(app_root(), "out", "foreground.json")
         self._lock = threading.RLock()
         self._event_bus = EventBus()
         self._state_store = BattleStateStore(initial_phase="idle")

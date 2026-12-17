@@ -26,6 +26,7 @@ from wwr.domain.state import ActionRuntimeResult, ClockSnapshot, DeployedUnit, O
 from wwr.io.run_recorder import RunRecorder
 from wwr.perception.map_projector import MapProjector
 from wwr.perception.ocr_service import OcrService
+from wwr.platform.foreground_guard import GameNotForeground
 from wwr.platform.timing import hybrid_sleep
 from wwr.platform.window import focus_window as _default_focus_window
 from wwr.platform.window import is_foreground as _default_is_foreground
@@ -273,6 +274,7 @@ class AxisScheduler:
         frame_offset_fn: Callable[[], int] | None = None,
         leave_battle_is_normal: bool = False,
         end_pause_ends_run: bool = False,
+        foreground_policy: str = "focus",
     ) -> None:
         self.doc = doc
         self.state_store = state_store
@@ -298,6 +300,8 @@ class AxisScheduler:
         self.leave_battle_is_normal = bool(leave_battle_is_normal)
         # 自动重开：「结束后暂停」轴打完暂停游戏后直接退出，交给人手动打，不再等离开战斗
         self.end_pause_ends_run = bool(end_pause_ends_run)
+        # 游戏不在前台时：focus = 切回前台再按；pause = 不切，停手等人（网页选，2026-12-16）
+        self.foreground_policy = foreground_policy
         self.exit_reason: str | None = None
         # 自动重开「扣多少血就重开」：手上的动作做完就退出，不再开始新动作
         self._abandon = threading.Event()
@@ -323,6 +327,7 @@ class AxisScheduler:
         # 监视线程认定的游戏状态（None = 还没看够）；只在它变了的时候才动作
         self._watch_state: bool | None = None
         self._resume_failed = False  # 正停着等人，是因为游戏没能继续
+        self._bg_hold = False  # 正停着等人，是因为游戏不在前台（游戏自己还在跑）
         self._pause_action_resume_event = threading.Event()
         self._scope_units: tuple[str, ...] = tuple(doc.referenced_units())
         self._last_pause_trigger: int | None = None
@@ -450,7 +455,11 @@ class AxisScheduler:
         with self.primitives.pause_lock:
             if not self.manual_pause_event.is_set():
                 self.pause_manual()
-            return self.primitives.pause_now()
+            try:
+                return self.primitives.pause_now()
+            except GameNotForeground as exc:
+                logger.warning("F5 没按暂停：%s", exc)
+                return False
 
     def _resume_game(self) -> None:
         """让游戏继续跑；用户刚按了暂停就不放开。
@@ -464,11 +473,19 @@ class AxisScheduler:
                 return
             paused = self.primitives.read_running() is False
             if paused and self.hwnd > 0 and not self._is_foreground(self.hwnd):
+                if self.foreground_policy != "focus":
+                    self._hold_resume_failed("游戏不在前台")
+                    return
                 self._focus_window(self.hwnd)
                 if not self._is_foreground(self.hwnd):
                     self._hold_resume_failed("游戏切不到前台")
                     return
-            if not self.primitives.resume() and self.primitives.read_running() is False:
+            try:
+                resumed = self.primitives.resume()
+            except GameNotForeground:
+                self._hold_resume_failed("游戏不在前台")
+                return
+            if not resumed and self.primitives.read_running() is False:
                 self._hold_resume_failed("按了 Esc 没反应")
 
     def _hold_resume_failed(self, why: str) -> None:
@@ -477,6 +494,14 @@ class AxisScheduler:
         self._resume_failed = True
         self.pause_manual()
         self._watch_expect(False)  # 游戏现在就是停着的：之后一跑起来就当成人按了继续
+        self.state_store.set_error(msg)
+
+    def _hold_not_foreground(self, why: str) -> None:
+        """要点屏幕 / 按键时游戏不在前台：这次没发出去，停手等人（游戏还在自己跑）。"""
+        msg = f"游戏不在前台（{why}），WWR 已停手。把游戏切回来后按 F5，或在网页点「继续」"
+        logger.warning(msg)
+        self._bg_hold = True
+        self.pause_manual()  # 游戏还在跑：之后游戏被人按停又按开，才当成人按了继续
         self.state_store.set_error(msg)
 
     def pause_manual(self) -> None:
@@ -492,8 +517,9 @@ class AxisScheduler:
         with self.primitives.pause_lock:
             self._watch_expect(False)
             self.manual_pause_event.clear()
-            if self._resume_failed:
+            if self._resume_failed or self._bg_hold:
                 self._resume_failed = False
+                self._bg_hold = False
                 self.state_store.set_error("")
         self.state_store.set_manual_paused(False)
         self.event_bus.publish("manual_resume_requested")
@@ -660,13 +686,20 @@ class AxisScheduler:
             return 0.0
         self._check_safety()
 
-        if self.primitives.is_running():
+        # 因为游戏不在前台才停的：不去抢前台、不按暂停，只等人
+        if not self._bg_hold and self.primitives.is_running():
             if self.hwnd > 0 and not self._is_foreground(self.hwnd):
                 self._focus_window(self.hwnd)
-            self.primitives.pause(assume_running=True)
+            try:
+                self.primitives.pause(assume_running=True)
+            except GameNotForeground as exc:
+                self._hold_not_foreground(str(exc))
 
         self.state_store.set_manual_paused(True)
-        self.state_store.set_phase("没能继续，等你处理" if self._resume_failed else phase)
+        if self._bg_hold:
+            self.state_store.set_phase("游戏不在前台，等你处理")
+        else:
+            self.state_store.set_phase("没能继续，等你处理" if self._resume_failed else phase)
         self.event_bus.publish("manual_pause", frame=self.current_frame())
         t0 = time.perf_counter()
 
@@ -1633,6 +1666,10 @@ class AxisScheduler:
             return ok, actual, skipped
         except StopRequested:
             raise
+        except GameNotForeground as exc:
+            # 不收尾（收尾也要点、要按），直接停手等人
+            self._hold_not_foreground(f"动作 {action.id}：{exc}")
+            return False, None, False
         except Exception as exc:
             msg = f"动作 {action.id} ({action.kind}) 执行异常：{exc}"
             logger.exception(msg)
@@ -1814,7 +1851,10 @@ class AxisScheduler:
                         break
                 elif self.doc.settings.end_pause:
                     if self.primitives.is_running():
-                        self.primitives.pause()
+                        try:
+                            self.primitives.pause()
+                        except GameNotForeground as exc:
+                            logger.warning("轴打完要暂停，没按：%s", exc)
                     if self.end_pause_ends_run:
                         self._stop_with_reason("end_pause")
                         self.state_store.set_phase("轴完成")
@@ -1887,7 +1927,10 @@ class AxisScheduler:
                     and self.primitives.is_running()
                     and (self.hwnd <= 0 or self._is_foreground(self.hwnd))
                 ):
-                    self.primitives.pause(assume_running=True)
+                    try:
+                        self.primitives.pause(assume_running=True)
+                    except GameNotForeground as exc:
+                        logger.warning("停止时没按暂停：%s", exc)
                 self.event_bus.publish("run_stopped", frame=self.current_frame())
 
         return dict(self.state_store.snapshot().results)

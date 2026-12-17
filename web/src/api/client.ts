@@ -81,6 +81,11 @@ export interface NavConfig {
   max_failures: number
 }
 
+// 游戏不在前台时：pause = WWR 停手等你（默认），focus = 切回前台再点
+export interface ForegroundPolicy {
+  policy: 'pause' | 'focus'
+}
+
 export interface FrameOverlayConfig {
   enabled: boolean
   font_px: number
@@ -97,6 +102,12 @@ export const api = {
     return requestJson<NavConfig>('/api/nav/config')
   },
 
+  getForegroundPolicy: () => requestJson<ForegroundPolicy>('/api/foreground-policy'),
+  putForegroundPolicy: (cfg: ForegroundPolicy) =>
+    requestJson<ForegroundPolicy>('/api/foreground-policy', {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
   getFrameOverlay: () => requestJson<FrameOverlayConfig>('/api/frame-overlay'),
   putFrameOverlay: (cfg: FrameOverlayConfig) =>
     requestJson<FrameOverlayConfig>('/api/frame-overlay', {

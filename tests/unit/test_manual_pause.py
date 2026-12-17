@@ -403,3 +403,76 @@ def test_resume_leaves_unreadable_screen_alone(bench: Callable[..., Bench]) -> N
     b.sched._resume_game()
     assert (desk.focus_calls, desk.keys_sent) == (0, 0)
     assert not b.sched.manual_pause_event.is_set() and b.store.snapshot().error == ""
+
+
+# ---- 游戏不在前台时（网页选项，用户 2026-12-16 定）----
+
+
+def test_resume_under_pause_policy_holds_without_focusing(bench: Callable[..., Bench]) -> None:
+    """选了「暂停」：游戏停着又不在前台，不去切窗口、不按键，停住等人。"""
+    b = bench()
+    b.sched.foreground_policy = "pause"
+    desk = Desk(b, game_front=False)
+    _start_paused(b)
+    assert _until(b.sched.manual_pause_event.is_set)
+    assert _until(lambda: "没能继续" in b.store.snapshot().phase)
+    assert _stays(b, running=False)
+    assert (desk.focus_calls, desk.keys_sent) == (0, 0)
+    assert "不在前台" in b.store.snapshot().error
+
+
+def _guarded_bench(bench: Callable[..., Bench], policy: str, **desk_kw: Any) -> tuple[Bench, Desk]:
+    """按键先过前台检查；轴在第 160 帧暂停一次（游戏从第 100 帧开跑）。"""
+    from wwr.platform.foreground_guard import ForegroundGuard
+
+    b = bench(
+        AxisDocument(
+            settings=AxisSettings(end_pause=False),
+            actions=[AxisAction(id="p160", frame=160, kind="pause")],
+        )
+    )
+    b.sched.foreground_policy = policy
+    desk = Desk(b, **desk_kw)
+    guard = ForegroundGuard(
+        1, policy, is_foreground=lambda _h: desk.game_front, focus_window=b.sched._focus_window
+    )
+    b.prim.input_win32 = guard.input(b.keys)  # type: ignore[assignment]
+    b.prim.touch = guard.touch(b.prim.touch)  # type: ignore[assignment]
+    return b, desk
+
+
+def test_action_with_game_behind_holds_and_sends_nothing(bench: Callable[..., Bench]) -> None:
+    """选了「暂停」：到动作时游戏不在前台，Esc 一次都不发，不抢前台，转手动暂停等人。"""
+    b, desk = _guarded_bench(bench, "pause", game_front=False)
+    b.worker.start()
+    assert _until(lambda: "游戏不在前台，等你处理" in b.store.snapshot().phase, 4.0)
+    assert b.sched.manual_pause_event.is_set() and b.store.snapshot().manual_paused
+    assert "不在前台" in b.store.snapshot().error
+    assert (b.game.esc_count, desk.focus_calls) == (0, 0)
+    assert _stays(b, running=True, for_s=0.3)  # 游戏自己还在跑，WWR 不去碰
+    assert b.game.esc_count == 0
+
+    desk.game_front = True
+    b.sched.resume_manual()
+    assert _until(lambda: not b.sched.manual_pause_event.is_set())
+    snap = b.store.snapshot()
+    assert snap.error == "" and not snap.manual_paused
+
+
+def test_action_with_game_behind_focus_policy_brings_it_back(bench: Callable[..., Bench]) -> None:
+    """选了「提到前台」：先切回游戏再按，轴照常走，不停手。"""
+    b, desk = _guarded_bench(bench, "focus", game_front=False)
+    b.worker.start()
+    assert _until(lambda: b.game.esc_count >= 1, 4.0)
+    assert desk.focus_calls >= 1 and desk.game_front
+    assert not b.sched._bg_hold
+    assert "不在前台" not in b.store.snapshot().error
+
+
+def test_action_focus_policy_holds_when_focus_fails(bench: Callable[..., Bench]) -> None:
+    """选了「提到前台」但切不回来：照「暂停」处理。"""
+    b, desk = _guarded_bench(bench, "focus", game_front=False, can_focus=False)
+    b.worker.start()
+    assert _until(lambda: "游戏不在前台，等你处理" in b.store.snapshot().phase, 4.0)
+    assert b.game.esc_count == 0 and desk.focus_calls >= 1
+    assert "切不回来" in b.store.snapshot().error

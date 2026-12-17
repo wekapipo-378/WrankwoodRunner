@@ -39,6 +39,7 @@ from wwr.nav.stage_nav import NavResult
 from wwr.perception import MapProjector
 from wwr.perception.nav_detector import NavDetector, stage_ocr
 from wwr.platform import CaptureBus, client_rect, focus_window, is_foreground
+from wwr.platform.foreground_guard import ForegroundGuard, read_policy, write_policy
 from wwr.platform.input_gate import set_input_hook, set_state_hook
 from wwr.platform.timing import HighResTimer, hybrid_sleep
 
@@ -105,6 +106,19 @@ class NavRoundsMixin:
         )
         return self.get_nav_config()
 
+    def get_foreground_policy(self) -> dict[str, Any]:
+        """网页读「游戏不在前台时」怎么办：pause（停手等人，默认）或 focus（切回前台）。"""
+        return {"policy": read_policy(self._foreground_path)}
+
+    def set_foreground_policy(self, policy: str) -> dict[str, Any]:
+        """网页保存；值不对抛 ``ValueError``。下次按开始才生效。"""
+        write_policy(self._foreground_path, policy)
+        logger.info(
+            "网页改了游戏不在前台时的处理：%s（下次开始生效）",
+            "切回前台" if policy == "focus" else "暂停，等你处理",
+        )
+        return self.get_foreground_policy()
+
     def _round_watcher(self, bus: CaptureBus, leak_limit: int) -> RoundWatcher:
         watcher = RoundWatcher(NavDetector(), bus, leak_limit=leak_limit)
         watcher.on_over_limit = lambda count: self._on_over_limit(leak_limit, count)
@@ -153,11 +167,18 @@ class NavRoundsMixin:
         self._card_detector.preload(scope_units=doc.referenced_units())
 
         verifier = ActionVerifier(card_detector=self._card_detector)
+        # 战斗里每次点屏幕、按键前先看游戏在不在最前面；不在怎么办按网页的选项
+        guard = ForegroundGuard(
+            hwnd,
+            read_policy(self._foreground_path),
+            is_foreground=is_foreground,
+            focus_window=focus_window,
+        )
         primitives = ActionPrimitives(
-            touch=self._ensure_touch(),
+            touch=guard.touch(self._ensure_touch()),
             pause_method=self._pause_method,
             step_method=self._step_method,
-            input_win32=self._input,
+            input_win32=guard.input(self._input),
             frame_provider=bus,
             state_store=self._state_store,
             card_detector=self._card_detector,
@@ -184,6 +205,7 @@ class NavRoundsMixin:
             frame_offset_fn=lambda: self._clock_pump.frame_offset,
             leave_battle_is_normal=leave_battle_is_normal,
             end_pause_ends_run=leave_battle_is_normal,
+            foreground_policy=guard.policy,
         )
         self._clock_pump.set_entry_pause(
             doc.settings.entry_pause, on_pause=primitives.tap_entry_pause
