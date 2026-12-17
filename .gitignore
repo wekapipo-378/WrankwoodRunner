@@ -18,6 +18,7 @@ out/
 
 # Personal axis files (keep standard template only)
 axes/*.xlsx
+axes/*.json
 !axes/WWR_标准模板.xlsx
 axes/~$*
 
