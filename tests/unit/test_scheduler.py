@@ -835,15 +835,24 @@ def test_wwr_runtime_preview_and_custom_card_binding(tmp_path: Any) -> None:
         assert rt.get_preview_jpeg() is None
         frame = np.full((720, 1280, 3), 120, dtype=np.uint8)
         bus.feed_frame(frame, timespan_s=1.0)
+        with pytest.raises(RuntimeError, match="抓取"):
+            rt.bind_card_at("自定义干员", 0.5, 0.9)
 
         jpeg = rt.get_preview_jpeg()
         assert jpeg is not None
         assert jpeg[:2] == b"\xff\xd8"  # Valid JPEG SOI header
 
-        bindings = rt.bind_card_crop("自定义干员", 100, 100, 80, 80)
-        assert bindings == ["自定义干员"]
-        assert rt.get_state_dict()["custom_bindings"] == ["自定义干员"]
+        # 抓完预览后画面变了，绑卡仍用预览那张
+        bus.feed_frame(np.full((720, 1280, 3), 30, dtype=np.uint8), timespan_s=1.0)
+        assert int(rt._clock_pump.preview_frame().min()) == 120
 
+        # 纯色画面上没有卡：报错，不绑
+        with pytest.raises(ValueError, match="没认出"):
+            rt.bind_card_at("自定义干员", 0.5, 0.9)
+        assert rt.get_state_dict()["custom_bindings"] == []
+
+        rt._card_detector.bind_custom_template("自定义干员", np.full((60, 60, 3), 90, np.uint8))
+        assert rt.get_state_dict()["custom_bindings"] == ["自定义干员"]
         bindings_after = rt.unbind_card("自定义干员")
         assert bindings_after == []
     finally:

@@ -477,12 +477,13 @@ class WwrRuntime(
     def get_preview_jpeg(self) -> bytes | None:
         return self._clock_pump.get_preview_jpeg()
 
-    def bind_card_crop(self, unit: str, x: int, y: int, w: int, h: int) -> list[str]:
-        crop = self._clock_pump.crop_latest_frame(x, y, w, h)
-        self._card_detector.bind_custom_template(unit, crop)
+    def bind_card_at(self, unit: str, rx: float, ry: float) -> dict[str, Any]:
+        """在预览图的 (rx, ry)（画面比例）点一张卡，绑成 `unit` 的临时模板。"""
+        frame = self._clock_pump.preview_frame()
+        info = self._card_detector.bind_card_at(unit, frame, rx, ry)
         bindings = self._card_detector.list_custom_bindings()
         self._event_bus.publish("card_bound", unit=unit, bindings=bindings)
-        return bindings
+        return {**info, "bindings": bindings}
 
     def unbind_card(self, unit: str) -> list[str]:
         self._card_detector.clear_custom_template(unit)

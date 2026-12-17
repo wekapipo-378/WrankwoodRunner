@@ -216,6 +216,54 @@ class TestCardDetectorIdentifyAt:
         assert det.identify_card_at(frame, 0.10, 0.90) is None
         assert det.identify_card_at(frame, clicks[0][0], 0.30) is None
 
+    def test_bind_card_at_click_crops_that_card(self) -> None:
+        # _make_distinct_pattern 生成的图结构一样（白圆 + 黑方块），互相能配到 0.9，这里换两张明显不同的
+        pat_a = np.zeros((60, 60, 3), np.uint8)
+        pat_a[:, :30] = 230
+        pat_b = np.zeros((60, 60, 3), np.uint8)
+        pat_b[::10] = 230
+        pat_b[:, ::10] = 230
+        frame, clicks = _build_synthetic_card_frame([pat_a, pat_b], width=1920, height=1080)
+
+        det = CardDetector(mapping={}, cache_path="")
+        # 点卡上偏一点也算这张
+        info = det.bind_card_at("新皮肤", frame, clicks[1][0] + 0.005, clicks[1][1] - 0.01)
+        assert (info["index"], info["count"], info["other_index"]) == (2, 2, 1)
+        assert info["own_score"] > 0.95
+        assert info["other_score"] < 0.78
+        assert info["similar"] is False
+        assert det.list_custom_bindings() == ["新皮肤"]
+        # 绑上的是第 2 张：认得出第 2 张，第 1 张不会认成它
+        assert det.identify_card_at(frame, clicks[1][0], clicks[1][1]) == "新皮肤"
+        assert det.identify_card_at(frame, clicks[0][0], clicks[0][1]) is None
+
+    def test_bind_card_at_two_identical_cards_warns_but_still_binds(self) -> None:
+        pat = np.zeros((60, 60, 3), np.uint8)
+        pat[:, :30] = 230
+        frame, clicks = _build_synthetic_card_frame([pat, pat])
+        det = CardDetector(mapping={}, cache_path="")
+        info = det.bind_card_at("棋子", frame, clicks[0][0], clicks[0][1])
+        assert info["similar"] is True
+        assert info["other_index"] == 2
+        assert det.list_custom_bindings() == ["棋子"]
+
+    def test_bind_card_at_single_card_has_no_other(self) -> None:
+        frame, clicks = _build_synthetic_card_frame([_make_distinct_pattern(11, 60)])
+        det = CardDetector(mapping={}, cache_path="")
+        info = det.bind_card_at("新皮肤", frame, clicks[0][0], clicks[0][1])
+        assert info["count"] == 1
+        assert info["other_score"] is None and info["other_index"] is None
+        assert info["similar"] is False
+
+    def test_bind_card_at_off_card_raises_and_binds_nothing(self) -> None:
+        frame, clicks = _build_synthetic_card_frame([_make_distinct_pattern(11, 60)])
+        det = CardDetector(mapping={}, cache_path="")
+        with pytest.raises(ValueError, match="没认出"):
+            det.bind_card_at("新皮肤", frame, 0.10, 0.90)
+        with pytest.raises(ValueError, match="没认出"):
+            det.bind_card_at("新皮肤", frame, clicks[0][0], 0.30)
+        assert det.list_custom_bindings() == []
+
     def test_16_10_frame_and_empty_templates_safe(self) -> None:
         pat_a = _make_distinct_pattern(33, 60)
         frame_16_10, clicks = _build_synthetic_card_frame([pat_a], width=1920, height=1200)

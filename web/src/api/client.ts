@@ -249,7 +249,7 @@ export const api = {
     return `/api/cards/preview?t=${Date.now()}`
   },
 
-  bindCard(payload: { unit: string; x: number; y: number; w: number; h: number }): Promise<unknown> {
+  bindCard(payload: { unit: string; rx: number; ry: number }): Promise<unknown> {
     return requestJson('/api/cards/bind', {
       method: 'POST',
       body: JSON.stringify(payload),

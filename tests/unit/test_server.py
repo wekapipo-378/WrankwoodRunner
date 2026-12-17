@@ -276,10 +276,12 @@ class FakeRuntime:
     def get_preview_jpeg(self) -> bytes | None:
         return self.preview_jpeg
 
-    def bind_card_crop(self, unit: str, x: int, y: int, w: int, h: int) -> list[str]:
+    def bind_card_at(self, unit: str, rx: float, ry: float) -> dict[str, Any]:
+        if ry < 0.5:
+            raise ValueError("这里没认出待部署卡")
         if unit not in self.custom_bindings:
             self.custom_bindings.append(unit)
-        return list(self.custom_bindings)
+        return {"index": 2, "count": 5, "bindings": list(self.custom_bindings)}
 
     def unbind_card(self, unit: str) -> list[str]:
         self.custom_bindings = [u for u in self.custom_bindings if u != unit]
@@ -550,9 +552,14 @@ def test_run_controls_calibrate_cards_map_resources_selftest(tmp_path: Path) -> 
         rt.preview_jpeg = None
         assert client.get("/api/cards/preview").status_code == 404
 
-        r = client.post("/api/cards/bind", json={"unit": "桃金娘", "x": 10, "y": 20, "w": 64, "h": 64})
+        r = client.post("/api/cards/bind", json={"unit": "桃金娘", "rx": 0.4, "ry": 0.9})
         assert r.status_code == 200
         assert "桃金娘" in r.json()["bindings"]
+        assert r.json()["index"] == 2 and r.json()["count"] == 5
+
+        r = client.post("/api/cards/bind", json={"unit": "桃金娘", "rx": 0.4, "ry": 0.2})
+        assert r.status_code == 400
+        assert client.post("/api/cards/bind", json={"unit": "桃金娘", "rx": 1.5, "ry": 0.9}).status_code == 422
 
         r = client.delete("/api/cards/bind/桃金娘")
         assert r.status_code == 200

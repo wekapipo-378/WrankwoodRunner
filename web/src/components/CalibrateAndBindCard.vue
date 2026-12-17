@@ -140,55 +140,39 @@ async function onStartFromFrame(): Promise<void> {
 const previewLoaded = ref(false)
 const previewError = ref(false)
 const previewUrl = ref('')
-const naturalW = ref(0)
-const naturalH = ref(0)
 const imgRef = ref<HTMLImageElement | null>(null)
 const unitName = ref(referencedUnits.value[0] || '')
 const bindingBusy = ref(false)
 
-const dragging = ref(false)
-const startPt = ref<{ x: number; y: number } | null>(null)
-const curPt = ref<{ x: number; y: number } | null>(null)
+// 在预览图上点的位置：画面比例（0~1），发给后端；显示用的点也按比例放
+const pickedPt = ref<{ rx: number; ry: number } | null>(null)
+
+interface BindResult {
+  index?: number
+  count?: number
+  own_score?: number
+  other_score?: number | null
+  other_index?: number | null
+  similar?: boolean
+}
+// 上次绑卡的结果（toast 会消失，这里一直显示）
+const lastBind = ref<{ text: string; warn: string } | null>(null)
+
+function fmtScore(s: number | null | undefined): string {
+  return s == null ? '-' : s.toFixed(2)
+}
 
 const bindingList = computed(() => Object.keys(runtime.custom_bindings))
-
-const selectionPx = computed(() => {
-  if (!startPt.value || !curPt.value || !imgRef.value || naturalW.value === 0) return null
-  const rect = imgRef.value.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return null
-
-  const x1 = Math.max(0, Math.min(rect.width, Math.min(startPt.value.x, curPt.value.x)))
-  const y1 = Math.max(0, Math.min(rect.height, Math.min(startPt.value.y, curPt.value.y)))
-  const x2 = Math.max(0, Math.min(rect.width, Math.max(startPt.value.x, curPt.value.x)))
-  const y2 = Math.max(0, Math.min(rect.height, Math.max(startPt.value.y, curPt.value.y)))
-
-  const scaleX = naturalW.value / rect.width
-  const scaleY = naturalH.value / rect.height
-
-  return {
-    displayLeft: x1,
-    displayTop: y1,
-    displayWidth: x2 - x1,
-    displayHeight: y2 - y1,
-    x: Math.round(x1 * scaleX),
-    y: Math.round(y1 * scaleY),
-    w: Math.round((x2 - x1) * scaleX),
-    h: Math.round((y2 - y1) * scaleY),
-  }
-})
 
 function refreshPreview(): void {
   previewLoaded.value = false
   previewError.value = false
-  startPt.value = null
-  curPt.value = null
+  pickedPt.value = null
   previewUrl.value = api.cardPreviewUrl()
 }
 
 function onImgLoad(): void {
   if (!imgRef.value) return
-  naturalW.value = imgRef.value.naturalWidth
-  naturalH.value = imgRef.value.naturalHeight
   previewLoaded.value = true
   previewError.value = false
 }
@@ -198,55 +182,43 @@ function onImgError(): void {
   previewError.value = true
 }
 
-function getLocalPoint(ev: MouseEvent): { x: number; y: number } | null {
-  if (!imgRef.value) return null
+function onPickCard(ev: MouseEvent): void {
+  if (!previewLoaded.value || !imgRef.value) return
   const rect = imgRef.value.getBoundingClientRect()
-  return {
-    x: Math.max(0, Math.min(rect.width, ev.clientX - rect.left)),
-    y: Math.max(0, Math.min(rect.height, ev.clientY - rect.top)),
+  if (rect.width <= 0 || rect.height <= 0) return
+  pickedPt.value = {
+    rx: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+    ry: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height)),
   }
-}
-
-function onMouseDown(ev: MouseEvent): void {
-  if (!previewLoaded.value) return
-  const pt = getLocalPoint(ev)
-  if (!pt) return
-  dragging.value = true
-  startPt.value = pt
-  curPt.value = pt
-}
-
-function onMouseMove(ev: MouseEvent): void {
-  if (!dragging.value) return
-  const pt = getLocalPoint(ev)
-  if (pt) curPt.value = pt
-}
-
-function onMouseUp(): void {
-  dragging.value = false
 }
 
 async function onBind(): Promise<void> {
   const unit = unitName.value.trim()
-  const sel = selectionPx.value
+  const pt = pickedPt.value
   if (!unit) {
     pushToast('warn', '请填写或选择要绑定的单位名称')
     return
   }
-  if (!sel || sel.w < 8 || sel.h < 8) {
-    pushToast('warn', '请先在游戏截图上拖拽框选卡片头像（至少 8×8 像素）')
+  if (!pt) {
+    pushToast('warn', '请先在游戏截图上点一下要绑定的待部署卡')
     return
   }
   bindingBusy.value = true
   try {
-    await api.bindCard({
-      unit,
-      x: sel.x,
-      y: sel.y,
-      w: sel.w,
-      h: sel.h,
-    })
-    pushToast('success', `已绑定临时模板: ${unit} (${sel.w}×${sel.h})`)
+    const res = (await api.bindCard({ unit, rx: pt.rx, ry: pt.ry })) as BindResult
+    const where = res.index && res.count ? `（从左数第 ${res.index} 张，共 ${res.count} 张）` : ''
+    let detail = `点中那张 ${fmtScore(res.own_score)}`
+    if (res.other_score != null) {
+      detail += `，别的卡最像的是第 ${res.other_index} 张 ${fmtScore(res.other_score)}`
+    }
+    let warn = ''
+    if (res.similar) {
+      warn =
+        `第 ${res.other_index} 张卡和它也很像：如果那张就是同一个单位（比如两张一样的召唤物）可以不管，` +
+        '不是的话换个时机重新抓图再绑'
+    }
+    lastBind.value = { text: `${unit}${where}：${detail}`, warn }
+    pushToast(warn ? 'warn' : 'success', warn ? `已绑定 ${unit}，但${warn}` : `已绑定临时模板: ${unit}${where}`)
     await refreshFullState(true)
   } catch (err) {
     pushToast('error', `绑卡失败: ${err instanceof Error ? err.message : ''}`)
@@ -270,7 +242,7 @@ async function onUnbind(unit: string): Promise<void> {
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-5" @mouseup="onMouseUp">
+  <section class="paper-card px-5 py-4 space-y-5">
     <!-- Part 1: Frame Calibration & Mid-run Start -->
     <div class="space-y-3">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -395,10 +367,8 @@ async function onUnbind(unit: string): Promise<void> {
         <!-- Preview Area -->
         <div class="lg:col-span-2 space-y-1.5">
           <div class="flex items-center justify-between text-[12px] text-[#8ba09b]">
-            <span>在预览画面上按住左键拖拽框选目标头像</span>
-            <span v-if="selectionPx" class="font-mono text-[#2e8f7e] tabular">
-              ({{ selectionPx.x }}, {{ selectionPx.y }}) {{ selectionPx.w }}×{{ selectionPx.h }}
-            </span>
+            <span>在战斗画面上点一下要绑定的待部署卡（最好先暂停）</span>
+            <span v-if="pickedPt" class="text-[#2e8f7e]">已选位置</span>
           </div>
 
           <div
@@ -407,8 +377,8 @@ async function onUnbind(unit: string): Promise<void> {
             <div
               v-if="previewUrl && !previewError"
               class="relative inline-block max-w-full cursor-crosshair"
-              @mousedown.prevent="onMouseDown"
-              @mousemove="onMouseMove"
+              @mousedown.prevent
+              @click="onPickCard"
             >
               <img
                 ref="imgRef"
@@ -420,14 +390,9 @@ async function onUnbind(unit: string): Promise<void> {
                 @error="onImgError"
               />
               <div
-                v-if="selectionPx && selectionPx.displayWidth > 1 && selectionPx.displayHeight > 1"
-                class="absolute border-2 border-[#4fb3a0] bg-[#4fb3a0]/20 pointer-events-none"
-                :style="{
-                  left: `${selectionPx.displayLeft}px`,
-                  top: `${selectionPx.displayTop}px`,
-                  width: `${selectionPx.displayWidth}px`,
-                  height: `${selectionPx.displayHeight}px`,
-                }"
+                v-if="pickedPt"
+                class="absolute w-3 h-3 -ml-1.5 -mt-1.5 rounded-full border-2 border-white bg-[#4fb3a0] pointer-events-none"
+                :style="{ left: `${pickedPt.rx * 100}%`, top: `${pickedPt.ry * 100}%` }"
               />
             </div>
 
@@ -436,7 +401,7 @@ async function onUnbind(unit: string): Promise<void> {
             </div>
 
             <div v-else class="py-10 px-4 text-center text-[12.5px] text-[#8ba09b]">
-              点击右上角「抓取游戏最新画面」开始框选绑卡
+              点击右上角「抓取游戏最新画面」，再点要绑定的卡
             </div>
           </div>
         </div>
@@ -474,11 +439,17 @@ async function onUnbind(unit: string): Promise<void> {
             <button
               type="button"
               class="btn-main w-full"
-              :disabled="bindingBusy || !selectionPx || selectionPx.w < 8"
+              :disabled="bindingBusy || !pickedPt"
               @click="onBind"
             >
-              确认绑定选区
+              绑定点中的卡
             </button>
+
+            <div v-if="lastBind" class="text-[12px] leading-relaxed space-y-0.5">
+              <div class="text-[#5f7470]">{{ lastBind.text }}</div>
+              <div class="text-[#8ba09b]">分数 0.78 以上就算找得到这张卡</div>
+              <div v-if="lastBind.warn" class="text-[#c9893f]">{{ lastBind.warn }}</div>
+            </div>
           </div>
 
           <div class="pt-3 border-t border-[#e2eae7] space-y-1.5">

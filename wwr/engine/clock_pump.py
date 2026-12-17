@@ -89,6 +89,8 @@ class ClockPump:
 
         self._lock = threading.RLock()
         self._clock_lock = threading.RLock()
+        # 绑卡预览时留下的那张图：用户在这张图上选卡，绑卡也只从这张剪
+        self._preview_frame: Any = None
 
         self._capture_bus: CaptureBus | None = capture_bus
         self._owns_capture_bus: bool = capture_bus is None
@@ -210,17 +212,19 @@ class ClockPump:
         if frame is None or getattr(frame, "size", 0) == 0:
             return None
         ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
-        return buf.tobytes() if ok else None
+        if not ok:
+            return None
+        with self._lock:
+            self._preview_frame = frame.copy()
+        return buf.tobytes()
 
-    def crop_latest_frame(self, x: int, y: int, w: int, h: int) -> Any:
-        frame = self.latest_frame()
+    def preview_frame(self) -> Any:
+        """上次抓的预览图（不是最新画面：游戏没暂停时卡可能已经挪了）。"""
+        with self._lock:
+            frame = self._preview_frame
         if frame is None or getattr(frame, "size", 0) == 0:
-            raise RuntimeError("当前没有可用游戏画面，无法截取干员头像模板")
-        fh, fw = int(frame.shape[0]), int(frame.shape[1])
-        x0, y0 = max(0, min(fw - 1, int(x))), max(0, min(fh - 1, int(y)))
-        x1 = max(x0 + 1, min(fw, x0 + max(1, int(w))))
-        y1 = max(y0 + 1, min(fh, y0 + max(1, int(h))))
-        return frame[y0:y1, x0:x1]
+            raise RuntimeError("还没抓取游戏画面，请先点「抓取游戏最新画面」")
+        return frame
 
     def set_clock_tick_callback(self, cb: Callable[[ClockSnapshot], None] | None) -> None:
         with self._lock:

@@ -114,10 +114,9 @@ class CalibrateClockRequest(BaseModel):
 
 class BindCardRequest(BaseModel):
     unit: str
-    x: int
-    y: int
-    w: int = Field(gt=0)
-    h: int = Field(gt=0)
+    # 在预览图上点的位置，按画面比例（0~1）
+    rx: float = Field(ge=0.0, le=1.0)
+    ry: float = Field(ge=0.0, le=1.0)
 
 
 class UpdateResourcesRequest(BaseModel):
@@ -592,10 +591,10 @@ def create_app(
         if not unit:
             raise _bad_request("单位名称不能为空")
         try:
-            bindings = runtime.bind_card_crop(unit, req.x, req.y, req.w, req.h)
+            info = runtime.bind_card_at(unit, req.rx, req.ry)
         except (ValueError, RuntimeError) as exc:
             raise _bad_request(str(exc)) from exc
-        return {"ok": True, "bindings": list(bindings)}
+        return {"ok": True, **info, "bindings": list(info.get("bindings", []))}
 
     @app.delete("/api/cards/bind/{unit}")
     def unbind_card(unit: str) -> dict[str, Any]:

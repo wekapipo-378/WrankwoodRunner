@@ -411,6 +411,24 @@ def _card_crop(
     )
 
 
+def _avatar_crop(
+    strip_gray: np.ndarray, card: dict[str, Any], y_offset: int
+) -> np.ndarray | None:
+    """从底部条灰度图里剪出这张卡的头像；太靠边剪不出就返回 None。"""
+    # 卡多了只是挤得更密（间距变小），头像本身不缩小（实机 12 张卡时官方模板仍是 40 配得最好），
+    # 所以固定剪标准大小 60x60；按间距缩成 54 会剪到局部，拿回去核对同一张卡也对不上。
+    ax, ay, _aw, _ah = card["avatar"]
+    side = AVATAR_CROP_SIZE[0]
+    ax0 = max(0, int(round(ax)))
+    ay0 = max(0, int(round(ay - y_offset)))
+    ax1 = min(strip_gray.shape[1], ax0 + side)
+    ay1 = min(strip_gray.shape[0], ay0 + side)
+    crop = strip_gray[ay0:ay1, ax0:ax1]
+    if crop.size == 0 or min(crop.shape[:2]) < 8:
+        return None
+    return crop
+
+
 class CardDetector:
     """Scoped deployment-card & avatar matcher with custom bindings and SHA-256 cache."""
 
@@ -991,16 +1009,8 @@ class CardDetector:
         with self._lock:
             if unit in self._custom_templates or unit in self._live_templates:
                 return
-        # 卡多了只是挤得更密（间距变小），头像本身不缩小（实机 12 张卡时官方模板仍是 40 配得最好），
-        # 所以固定剪标准大小 60x60；按间距缩成 54 会剪到局部，拿回去核对同一张卡也对不上。
-        ax, ay, _aw, _ah = card["avatar"]
-        side = AVATAR_CROP_SIZE[0]
-        ax0 = max(0, int(round(ax)))
-        ay0 = max(0, int(round(ay - y_offset)))
-        ax1 = min(strip_gray.shape[1], ax0 + side)
-        ay1 = min(strip_gray.shape[0], ay0 + side)
-        crop = strip_gray[ay0:ay1, ax0:ax1]
-        if crop.size == 0 or min(crop.shape[:2]) < 8:
+        crop = _avatar_crop(strip_gray, card, y_offset)
+        if crop is None:
             return
         try:
             self.cache_live_avatar(unit, crop)
@@ -1275,27 +1285,12 @@ class CardDetector:
                     )
         return out
 
-    def identify_card_at(
-        self,
-        frame_bgr: np.ndarray,
-        rx: float,
-        ry: float,
-        *,
-        scope_units: Iterable[str] | None = None,
-        use_full_library: bool = False,
-    ) -> str | None:
-        """Identify the operator card clicked near normalized frame coordinates `(rx, ry)`.
+    def _card_under_point(
+        self, frame_bgr: np.ndarray, rx: float, ry: float
+    ) -> tuple[np.ndarray, dict[str, Any], int, list[dict[str, Any]]] | None:
+        """找点击位置 `(rx, ry)`（画面比例）落在哪张待部署卡上。
 
-        Finds all visible deployment cards via `operator_cards`, maps each card's click center
-        back to original frame ratios via `to_frame_ratio`, selects the nearest card within
-        reasonable card bounds, and matches its avatar crop against `custom_bindings`, live
-        cache, and `scope_units` (falling back to already-loaded cached templates; never
-        crashes when no templates are available). Returns the highest-scoring unit with
-        score `>= CARD_MIN_MATCH`, or `None`.
-
-        ``use_full_library=True`` 时跳过 scope 限定，直接拿全量干员头像库做匹配，返回全局最像的
-        那个。录轴用这个：录的时候根本不知道点的是谁，scope 里缺了人（比如名字打错）就会错认成
-        scope 里最像的另一个干员（伊内丝被认成明椒就是这么来的）。
+        返回 (底部条灰度图, 那张卡, 条的 y 偏移, 全部卡)；没点在卡上返回 None。
         """
         if frame_bgr is None or getattr(frame_bgr, "size", 0) == 0:
             return None
@@ -1332,6 +1327,77 @@ class CardDetector:
         bx1, by1 = to_frame_ratio(cx + half_w, cy + half_h, frame_bgr)
         if not (bx0 <= target_rx <= bx1 and by0 <= target_ry <= by1):
             return None
+        return gray, nearest_card, y_offset, cards
+
+    def bind_card_at(
+        self, unit: str, frame_bgr: np.ndarray, rx: float, ry: float
+    ) -> dict[str, Any]:
+        """点一张待部署卡来绑临时模板：程序自己找卡、按固定位置剪头像（和同局记头像同一套剪法）。
+
+        没点在卡上抛 ValueError。绑完用部署找卡同一套打分，拿新头像和这张图里每张卡比一遍：
+        返回 {"index": 从左数第几张, "count": 一共几张, "own_score": 点中那张的分,
+        "other_score": 别的卡里最高分（没有别的卡为 None）, "other_index": 那张是第几张,
+        "similar": 别的卡也到了找卡门槛}。只提醒不拦：两张一样的卡（同一种召唤物）本来就会很像。
+        """
+        name = str(unit or "").strip()
+        if not name:
+            raise ValueError("Unit name must not be empty")
+        hit = self._card_under_point(frame_bgr, rx, ry)
+        if hit is None:
+            raise ValueError("这里没认出待部署卡，请点在卡上（要在战斗画面里抓图）")
+        gray, card, y_offset, cards = hit
+        crop = _avatar_crop(gray, card, y_offset)
+        if crop is None:
+            raise ValueError("这张卡的头像剪不出来（太靠边），换个画面再试")
+        self.bind_custom_template(name, crop)
+        ordered = sorted(cards, key=lambda c: float(c["click"][0]))
+        index = next(i for i, c in enumerate(ordered, start=1) if c is card)
+
+        own_score = 0.0
+        other_score: float | None = None
+        other_index: int | None = None
+        for i, c in enumerate(ordered, start=1):
+            score = self._match_target_card(gray, c, name, y_offset=y_offset)
+            if c is card:
+                own_score = score
+            elif other_score is None or score > other_score:
+                other_score = score
+                other_index = i
+        return {
+            "index": index,
+            "count": len(cards),
+            "own_score": round(own_score, 3),
+            "other_score": None if other_score is None else round(other_score, 3),
+            "other_index": other_index,
+            "similar": other_score is not None and other_score >= CARD_LOCATE_MIN_MATCH,
+        }
+
+    def identify_card_at(
+        self,
+        frame_bgr: np.ndarray,
+        rx: float,
+        ry: float,
+        *,
+        scope_units: Iterable[str] | None = None,
+        use_full_library: bool = False,
+    ) -> str | None:
+        """Identify the operator card clicked near normalized frame coordinates `(rx, ry)`.
+
+        Finds all visible deployment cards via `operator_cards`, maps each card's click center
+        back to original frame ratios via `to_frame_ratio`, selects the nearest card within
+        reasonable card bounds, and matches its avatar crop against `custom_bindings`, live
+        cache, and `scope_units` (falling back to already-loaded cached templates; never
+        crashes when no templates are available). Returns the highest-scoring unit with
+        score `>= CARD_MIN_MATCH`, or `None`.
+
+        ``use_full_library=True`` 时跳过 scope 限定，直接拿全量干员头像库做匹配，返回全局最像的
+        那个。录轴用这个：录的时候根本不知道点的是谁，scope 里缺了人（比如名字打错）就会错认成
+        scope 里最像的另一个干员（伊内丝被认成明椒就是这么来的）。
+        """
+        hit = self._card_under_point(frame_bgr, rx, ry)
+        if hit is None:
+            return None
+        gray, nearest_card, y_offset, _cards = hit
 
         if use_full_library:
             return self._identify_card_full(gray, nearest_card, y_offset=y_offset)
