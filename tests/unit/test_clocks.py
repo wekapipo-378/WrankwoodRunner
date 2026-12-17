@@ -564,8 +564,8 @@ def test_cost_bar_clock_exact_counting_rates(rate: float, n_frames: int):
     assert clock.snapshot().frame <= n_frames - 1
 
 
-def test_cost_bar_clock_negative_cost_two_frame_confirm_and_switch():
-    """Single noisy minus-sign frame is ignored; real 2+ frame neg switch halves DP speed cleanly."""
+def test_cost_bar_clock_negative_cost_noisy_sign_and_switch():
+    """减号一变当张就切（2026-12-17）：单张假减号不让帧号算错；真负费把回费速度减半。"""
     # 30 normal frames (100%) + 60 negative-cost frames (100% + neg = 60 frames/cost) + 30 normal
     states = simulate_fp24_frames([
         (30, 100.0, False),
@@ -581,7 +581,7 @@ def test_cost_bar_clock_negative_cost_two_frame_confirm_and_switch():
 
     for idx, (w, cap, neg) in enumerate(states):
         t = idx * dt
-        # Inject a single-frame false minus sign at frame 10 (must be rejected by 2-frame confirm)
+        # 第 10 张塞一个假减号：帧号照样要对
         if idx == 10:
             sign = sign_neg
         else:
@@ -591,8 +591,6 @@ def test_cost_bar_clock_negative_cost_two_frame_confirm_and_switch():
             make_tick(idx + 1, t, bar_strip=strip, sign_roi=sign),
             make_hud(idx + 1, t, running=True, speed_m=1.0),
         )
-        if idx == 10:
-            assert snap.neg_cost is False
         assert snap.frame <= idx <= snap.frame + snap.uncertainty, (
             f"neg switch mismatch at idx={idx}: "
             f"got [{snap.frame}, {snap.frame + snap.uncertainty}]"

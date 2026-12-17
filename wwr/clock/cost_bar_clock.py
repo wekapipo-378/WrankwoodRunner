@@ -309,7 +309,11 @@ class CostBarClock:
     # 跟丢期间按时间推算帧数的余量：抓屏时间匀速段实测 1083 帧差不到 1 帧（2026-12-14）
     LOST_RATE_TOL = 0.03
     LOST_FRAME_TOL = 2
-    NEG_CONFIRM_FRAMES = 2
+    # 减号一变当张就按新速度对条（2026-12-17 对照 CostBarRulerPlus：它每张都直接信减号）。
+    # 减号认错一张：按错的速度对不上条就冻结这一张，不会把帧号算错。
+    NEG_CONFIRM_FRAMES = 1
+    # 进 / 出负费后分不清的相位最多跟这么多张（约一圈）
+    NEG_ALT_TICKS = 30
     # 暂停图标稳定这么久没见过「运行」，就认定游戏停着、帧号不往前推。
     # 实机：按暂停 / 子弹步进停下后，游戏最多再走帧 0.15 秒；
     # 误读（回费那一帧空条、进子弹时间时条帽闪亮被认成下一帧）都在暂停 0.38 秒以后。
@@ -385,6 +389,15 @@ class CostBarClock:
 
         self._neg_pending: bool | None = None
         self._neg_hits = 0
+        # 进 / 出负费后还分不清的其他相位 (acc, since)，见 _search_split / _search_hypotheses
+        self._neg_alts: list[tuple[int, int]] = []
+        self._pending_alts: list[tuple[int, int]] = []
+        self._neg_alt_ticks = 0
+        # 当前这一帧的减号有没有看清过（看清了，切换那张第一步一定按旧速度）
+        self._sign_seen = False
+        # 从上次帧号真的往前走起，按倍速游戏该走几帧（下限, 上限），见 _off_time
+        self._exp_lo = 0.0
+        self._exp_hi = 0.0
 
         self._pending_rate: float | None = None
         self._pending_hits = 0
@@ -668,6 +681,10 @@ class CostBarClock:
         self._unreliable = ""
         self._neg_pending = None
         self._neg_hits = 0
+        self._neg_alts = []
+        self._pending_alts = []
+        self._exp_lo = self._exp_hi = 0.0
+        self._sign_seen = False
         self._last_running_t = None
 
     # ---- 跟丢与接回 ----
@@ -772,6 +789,8 @@ class CostBarClock:
         tied = [c for c in cands if c[3] == best_err]
         k, acc, since, _ = tied[0]
         self._reset_pending_locked()
+        self._exp_lo = self._exp_hi = 0.0
+        self._sign_seen = False
         self._acc = acc
         self._since = since
         self._uncertainty = tied[-1][0] - k
@@ -892,15 +911,16 @@ class CostBarClock:
         cap_bright: bool,
         limit: int,
         speed: int,
+        start: tuple[int, int] | None = None,
     ) -> tuple[int, int, int, int, int] | None:
         """Find minimum-error state in [0..limit] frames ahead.
 
         Returns `(k, acc, since, uncertainty, best_err)` or None if no state
-        matches within `MATCH_TOL`.
+        matches within `MATCH_TOL`. ``start`` = 从哪个 ``(acc, since)`` 开始找，默认当前状态。
         """
         if speed <= 0:
             return None
-        acc, since = self._acc, self._since
+        acc, since = start if start is not None else (self._acc, self._since)
         states: list[tuple[int, int, int, int]] = []
         for k in range(limit + 1):
             err = self._error(acc, width, cap_bright, speed)
@@ -915,6 +935,94 @@ class CostBarClock:
         k, best_acc, best_since, _ = min(tied, key=lambda s: s[0])
         k_max = max(s[0] for s in tied)
         return (k, best_acc, best_since, k_max - k, best_err)
+
+    def _search_split(
+        self,
+        width: int,
+        cap_bright: bool,
+        limit: int,
+        old_speed: int,
+        new_speed: int,
+        first_old: bool,
+    ) -> tuple[int, int, int, int, int] | None:
+        """进 / 出负费那一张：走 k 帧，前 j 帧按旧速度、后 k-j 帧按新速度，每种分法都试。
+
+        相邻两种分法的累加值正好差半步（CostBarRulerPlus 的半步修正，这里一次试全）。
+        条宽吻合度第一。同样吻合时：先挑最接近"这段时间按倍速该走几帧"的 k，
+        再挑帧数少的（"半速走两帧"和"全速走一帧"条宽完全一样），
+        再按 ``first_old`` 挑：上一张看清了旧减号，就优先"第一步按旧速度"（j >= 1）——
+        第 f 帧的减号管 f 到 f+1 这一步（2026-12-17 欠费录屏第 1999、2373 张都是这样；
+        CostBarRulerPlus 出负费时偏向"往前挪半步"，在这里会挑错）。只当打平时的偏好，
+        不当硬规定：减号认错一张时条宽对不上，还是听条宽的。最后挑旧速度帧少的。
+        返回值和 ``_search`` 一样。
+        """
+        if old_speed <= 0 or new_speed <= 0:
+            return None
+        prefix = [(self._acc, self._since)]
+        for _ in range(limit):
+            acc, since, _ = self._advance(*prefix[-1], old_speed)
+            prefix.append((acc, since))
+        states: list[tuple[int, int, int, int, int]] = []
+        for j in range(limit + 1):
+            acc, since = prefix[j]
+            for k in range(j, limit + 1):
+                states.append((k, j, acc, since, self._error(acc, width, cap_bright, new_speed)))
+                if k == limit:
+                    break
+                acc, since, _ = self._advance(acc, since, new_speed)
+        best_err = min(s[4] for s in states)
+        if best_err > self.MATCH_TOL:
+            return None
+        tied = [s for s in states if s[4] == best_err]
+        jmin = 1 if first_old else 0
+        k, _j, best_acc, best_since, _ = min(
+            tied,
+            key=lambda s: (self._off_time(s[0]), s[0], 0 if s[0] == 0 or s[1] >= jmin else 1, s[1]),
+        )
+        k_max = max(s[0] for s in tied)
+        # 同样帧数、条宽也一样的其他分法（条宽 0 / 满格时常见）：先记着，后面几张再分
+        self._pending_alts = sorted(
+            {(s[2], s[3]) for s in tied if s[0] == k and s[2] != best_acc}
+        )
+        self._neg_alt_ticks = 0
+        return (k, best_acc, best_since, k_max - k, best_err)
+
+    def _off_time(self, k: int) -> float:
+        """走 k 帧离"从上次往前走到现在，按倍速该走几帧"差多少（在范围内 = 0）。
+
+        从上次帧号真的往前走那张算起，不是从上一张：条宽连着几张 0 时帧号会先停住，
+        只看上一张就会少算。
+        """
+        # 取到 0.01 帧：该走 1.5 帧时 1、2 帧要打平，不能让浮点误差偏向一边
+        return round(max(0.0, self._exp_lo - k, k - self._exp_hi), 2)
+
+    def _search_hypotheses(
+        self,
+        width: int,
+        cap_bright: bool,
+        limit: int,
+        alts: list[tuple[int, int]],
+        dt: float | None,
+    ) -> tuple[int, int, int, int, int] | None:
+        """进 / 出负费后还分不清的几种相位一起往下找，条宽对得最好的留下。
+
+        帧数不同的说明那种猜法帧号就不对，不留；还是分不清的继续记着，
+        最多记一圈（``NEG_ALT_TICKS`` 张），再分不清就按当前这种走。
+        """
+        results = []
+        for hyp in [(self._acc, self._since), *alts]:
+            found = self._search(width, cap_bright, limit, self._speed, start=hyp)
+            if found is not None:
+                results.append(found)
+        if not results:
+            return None
+        best = min(results, key=lambda f: (f[4], self._off_time(f[0]), f[0]))
+        self._neg_alt_ticks += 1
+        if self._neg_alt_ticks < self.NEG_ALT_TICKS:
+            self._pending_alts = sorted(
+                {(f[1], f[2]) for f in results if f is not best and f[0] == best[0] and f[4] == best[4]}
+            )
+        return best
 
     def _late_full_state(self, limit: int) -> tuple[int, int, int, int, int] | None:
         """看到满格、模型却说这一帧已经加费：真实相位比模型晚，这一帧是"满格还没加费"。
@@ -1124,6 +1232,9 @@ class CostBarClock:
         dt = None if self._last_update_t is None else max(0.0, ts - self._last_update_t)
         self._last_update_t = ts
         self._reanchored_on_last_tick = False
+        if dt is not None:
+            self._exp_lo += dt * self._tick_rate[0]
+            self._exp_hi += dt * self._tick_rate[1]
 
         if self._rate_percent <= 0.0 or self._speed <= 0 or self._required <= 0:
             self._warn = "回费速度为 0：费用条不增长，帧号不可用；请检查回费速度设置"
@@ -1171,6 +1282,8 @@ class CostBarClock:
             _, rate, _speed, found = best
             self._apply_rate_locked(rate, neg_state)
             _, acc, since, unc, _ = found
+            self._exp_lo = self._exp_hi = 0.0
+            self._sign_seen = False
             self._acc = acc
             self._since = since
             self._uncertainty = unc
@@ -1183,25 +1296,35 @@ class CostBarClock:
             return
 
         use_neg = self._neg if neg_obs is None else bool(neg_obs)
+        # 上次进 / 出负费留下的、还分不清的相位；不走正常匹配就作废
+        alts, self._neg_alts, self._pending_alts = self._neg_alts, [], []
+        # 这一张减号刚变（进 / 出负费）
+        neg_flip: bool | None = (
+            bool(neg_obs) if neg_obs is not None and bool(neg_obs) != self._neg else None
+        )
         switched = False
         limit = self._jump_limit(dt, self._speed)
         found: tuple[int, int, int, int, int] | None = None
-        if neg_obs is not None and bool(neg_obs) != self._neg:
-            # Because negative-cost confirmation requires 2 consecutive matching frames,
-            # the transition from the previous tick to this tick already ran at alt_speed.
+        if neg_flip is not None:
+            # 上一张到这一张之间哪一帧换的速度不知道：每种分法都试（半步修正）
             alt_speed = self._neg_speed if neg_obs else self._normal_speed
             if alt_speed > 0 and alt_speed != self._speed:
-                found = self._search(
+                found = self._search_split(
                     width,
                     cap_bright,
-                    self._jump_limit(dt, alt_speed),
+                    max(limit, self._jump_limit(dt, alt_speed)),
+                    self._speed,
                     alt_speed,
+                    self._sign_seen,
                 )
                 if found is not None:
                     self._apply_rate_locked(self._rate_percent, use_neg)
                     switched = True
         if found is None:
-            found = self._search(width, cap_bright, limit, self._speed)
+            if alts and neg_flip is None:
+                found = self._search_hypotheses(width, cap_bright, limit, alts, dt)
+            else:
+                found = self._search(width, cap_bright, limit, self._speed)
         if found is None and width >= FULL_MIN:
             found = self._late_full_state(limit)
 
@@ -1263,8 +1386,19 @@ class CostBarClock:
             self._uncertainty = 0
             return
 
+        self._neg_alts = self._pending_alts
+        # 现在这一帧的减号看清过没有（同一帧可能拍到好几张，有一张看清就算）
+        self._sign_seen = (neg_obs is not None) or (k == 0 and self._sign_seen)
+
         self._reset_pending_locked()
         self._fail_streak = 0
+        if unc == 0:
+            if k > 0:
+                self._exp_lo = self._exp_hi = 0.0
+        else:
+            # 条宽连着几张一样（如 0 宽）时帧号先取少的、可能落后：时间接着累计，不清零
+            self._exp_lo = max(0.0, self._exp_lo - k)
+            self._exp_hi = max(0.0, self._exp_hi - k)
         self._acc = acc
         self._since = since
         self._uncertainty = unc
