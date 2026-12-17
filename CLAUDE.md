@@ -27,7 +27,7 @@
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\python.exe -m ruff check wwr tests tools
 .venv\Scripts\python.exe -m wwr.cli --selftest
-.venv\Scripts\python.exe -m wwr.cli --no-admin --no-frame-window   # 离线编辑
+.venv\Scripts\python.exe -m wwr.cli --no-admin   # 离线编辑
 ```
 
 - 动了 `web/`：在 `web` 里跑 `npm run typecheck`、`npm run build`。打包：`build_exe.bat --build-web`。
