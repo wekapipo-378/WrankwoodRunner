@@ -746,6 +746,20 @@ class CostBarClock:
         k_max = max(s[0] for s in tied)
         return (k, best_acc, best_since, k_max - k, best_err)
 
+    def _late_full_state(self, limit: int) -> tuple[int, int, int, int, int] | None:
+        """看到满格、模型却说这一帧已经加费：真实相位比模型晚，这一帧是"满格还没加费"。
+
+        半路接上时起锚只知道条宽，不知道零头攒了多少；第 11 次回费以后每圈会多一张满格。
+        照常往前数到模型加费的那一帧，相位改成 ``required-eps-1``（满格、下一帧必加费）。
+        """
+        acc, since = self._acc, self._since
+        for k in range(1, limit + 1):
+            acc, since_next, grant = self._advance(acc, since, self._speed)
+            if grant:
+                return (k, self._required - self._eps - 1, since + 1, 0, 0)
+            since = since_next
+        return None
+
     def _candidate_speeds(self, negative: bool) -> list[tuple[float, int, int]]:
         out: list[tuple[float, int, int]] = []
         for rate in self._rate_candidates:
@@ -1017,6 +1031,8 @@ class CostBarClock:
                     switched = True
         if found is None:
             found = self._search(width, cap_bright, limit, self._speed)
+        if found is None and width >= FULL_MIN:
+            found = self._late_full_state(limit)
 
         if found is None and self._auto_detect:
             best_cand = self._best_candidate(width, cap_bright, use_neg, limit)

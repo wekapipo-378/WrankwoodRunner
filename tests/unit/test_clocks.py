@@ -761,6 +761,35 @@ def test_cost_bar_pause_landing_and_step_still_counted():
     assert snap.frame == 23
 
 
+@pytest.mark.parametrize("start", [330, 345])
+@pytest.mark.parametrize("hold_full", [False, True])
+def test_cost_bar_join_midway_counts_late_full_frame(start: int, hold_full: bool):
+    """半路接上（开打约 330 帧后才开始运行、或运行中切换记帧模式，时钟重建）：
+    第 11 次回费以后每圈多一张满格画面，起锚按开局的走法对不上。
+    子弹时间里满格停 10 张画面时，以前会重新起锚并少数 1 帧，之后整局慢 1 帧。"""
+    n = 1100
+    states = simulate_fp24_frames([(n, 100.0, False)])
+    fulls = {f for f, (w, _cap, _neg) in enumerate(states) if w >= 178}
+    assert min(fulls) == 330  # 从开局数起第一张"满格还没加费"的画面
+    clock = CostBarClock(rate_percent=100.0, require_hud=True)
+    clock.start_battle()
+    seq, t = 0, 1.0
+    base: tuple[int, int] | None = None
+    for f in range(start, n):
+        reps = 10 if (hold_full and f in fulls) else 1
+        for _ in range(reps):
+            seq += 1
+            t += 1 / 30
+            snap = _feed(clock, seq, t, states[f], running=True, bullet=reps > 1)
+            if base is not None:
+                assert snap.warn == "", f"frame {f}: {snap.warn}"
+        if base is None and snap.armed and not snap.warn:
+            base = (f, snap.frame)
+        if base is not None:
+            assert snap.frame - base[1] == f - base[0], f"frame {f}"
+    assert base is not None and base[0] <= start + 3
+
+
 def test_hybrid_clock_occlusion_fallback_and_seamless_recovery():
     """Master bar -> occluded 2.0s (seamless logic fallback) -> bar returns (master re-acquires)."""
     # Full ground-truth 100% DP bar sequence for 120 frames (4.0s @ 1X)

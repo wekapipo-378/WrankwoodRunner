@@ -65,7 +65,11 @@ def test_extract_rois_reads_cost_icon_white() -> None:
 
 
 def test_dimmed_full_bar_in_direction_select_does_not_advance_frame() -> None:
-    states = simulate_fp24_frames([(90, 100.0, False)])
+    # 第 360 帧是"满条还没加费"（第 11 次回费以后每圈末尾多一张满格；实机 1110 帧也是这种）。
+    # 每圈第 29 帧条宽只有 174，游戏里不会是满条，不能拿来放满条截图。
+    full = 360
+    states = simulate_fp24_frames([(full + 60, 100.0, False)])
+    assert states[full][0] >= 178 and states[full + 1][0] == 0
     clock = CostBarClock(rate_percent=100.0, require_hud=True)
     clock.start_battle()
     dim_strip = _gray("dim_full_strip.png")
@@ -82,17 +86,17 @@ def test_dimmed_full_bar_in_direction_select_does_not_advance_frame() -> None:
         tick = tick.__class__(**{**tick.__dict__, "cost_icon_white": 155 if dim else 255})
         return clock.on_tick(tick, make_hud(seq, t, running=running, bullet=bullet))
 
-    for f in range(0, 30):  # 跑到第 29 帧：满条
+    for f in range(0, full + 1):  # 跑到满条那一帧
         snap = feed(*states[f][:2], running=True)
-    assert snap.frame == 29
+    assert snap.frame == full
     for _ in range(10):  # 暂停中点卡进子弹时间（暂停键读不到）
-        snap = feed(*states[29][:2], running=None, bullet=True)
+        snap = feed(*states[full][:2], running=None, bullet=True)
     for _ in range(11):  # 放下去选方向：底部 UI 调暗，满条变灰
-        snap = feed(*states[29][:2], running=None, dim=True)
-        assert snap.frame == 29
+        snap = feed(*states[full][:2], running=None, dim=True)
+        assert snap.frame == full
     for _ in range(5):  # 选完方向，条亮回来
-        snap = feed(*states[29][:2], running=None, bullet=True)
-        assert snap.frame == 29
-    for f in range(30, 90):  # 恢复运行：第 30 帧加费
+        snap = feed(*states[full][:2], running=None, bullet=True)
+        assert snap.frame == full
+    for f in range(full + 1, full + 60):  # 恢复运行：下一帧加费
         snap = feed(*states[f][:2], running=True)
         assert snap.frame == f
