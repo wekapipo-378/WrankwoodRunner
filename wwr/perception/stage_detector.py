@@ -29,6 +29,12 @@ START_WORK_H = int(round((START_ROI_REF[3] - START_ROI_REF[1]) * START_WORK_SCAL
 START_TEMPLATE_SCALES = (1.0, 0.9)
 START_DEFAULT_THRESHOLD = 0.55
 
+# 肉鸽编队页的「开始行动」在右下角最底下，样子也不同：单独一张图、单独一块区域。
+# 只给手动「开始运行」找按钮用，不算进编队页判断（start_screen_score）。
+ROGUE_START_ROI_REF = (1360, 880, 1920, 1080)  # x0, y0, x1, y1
+ROGUE_START_WORK_W = int(round((ROGUE_START_ROI_REF[2] - ROGUE_START_ROI_REF[0]) * START_WORK_SCALE))
+ROGUE_START_WORK_H = int(round((ROGUE_START_ROI_REF[3] - ROGUE_START_ROI_REF[1]) * START_WORK_SCALE))
+
 # Reference coordinates for BattleOfficiallyBegin.png (1280x720)
 HUD_BEGIN_REF_W, HUD_BEGIN_REF_H = 1280, 720
 HUD_BEGIN_ROI_REF = (1165, 20, 1240, 85)  # x0, y0, x1, y1
@@ -50,6 +56,7 @@ START_BUTTON_CHARS = frozenset("开始行动作战推演突袭试炼测试")
 
 _tpl_lock = threading.Lock()
 _start_templates_cache: list[np.ndarray] | None = None
+_rogue_start_templates_cache: list[np.ndarray] | None = None
 _hud_begin_template_cache: np.ndarray | None = None
 
 
@@ -61,30 +68,40 @@ def _to_gray_patch(patch: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(cv2.cvtColor(patch[:, :, :3], cv2.COLOR_BGR2GRAY))
 
 
+def _load_start_templates(name: str) -> list[np.ndarray]:
+    path = os.path.join(bundle_root(), "wwr", "resources", name)
+    tpl = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    if tpl is None or tpl.size == 0:
+        logger.warning("Missing %s template at %s", name, path)
+        return []
+    return [
+        np.ascontiguousarray(
+            cv2.resize(
+                tpl,
+                None,
+                fx=START_WORK_SCALE * s,
+                fy=START_WORK_SCALE * s,
+                interpolation=cv2.INTER_AREA,
+            )
+        )
+        for s in START_TEMPLATE_SCALES
+    ]
+
+
 def _get_start_templates() -> list[np.ndarray]:
     global _start_templates_cache
     with _tpl_lock:
-        if _start_templates_cache is not None:
-            return _start_templates_cache
-        path = os.path.join(bundle_root(), "wwr", "resources", "StartOperation.png")
-        tpl = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
-        if tpl is None or tpl.size == 0:
-            logger.warning("Missing StartOperation.png template at %s", path)
-            _start_templates_cache = []
-        else:
-            _start_templates_cache = [
-                np.ascontiguousarray(
-                    cv2.resize(
-                        tpl,
-                        None,
-                        fx=START_WORK_SCALE * s,
-                        fy=START_WORK_SCALE * s,
-                        interpolation=cv2.INTER_AREA,
-                    )
-                )
-                for s in START_TEMPLATE_SCALES
-            ]
+        if _start_templates_cache is None:
+            _start_templates_cache = _load_start_templates("StartOperation.png")
         return _start_templates_cache
+
+
+def _get_rogue_start_templates() -> list[np.ndarray]:
+    global _rogue_start_templates_cache
+    with _tpl_lock:
+        if _rogue_start_templates_cache is None:
+            _rogue_start_templates_cache = _load_start_templates("StartOperationRoguelike.png")
+        return _rogue_start_templates_cache
 
 
 def _get_hud_begin_template() -> np.ndarray | None:
@@ -108,22 +125,44 @@ def _match_start_template(
 
     Returns `(best_score, normalized_center_or_None)`.
     """
-    templates = _get_start_templates()
+    return _match_in_roi(frame_bgr, _get_start_templates(), START_ROI_REF, START_WORK_W, START_WORK_H)
+
+
+def _match_rogue_start_template(
+    frame_bgr: np.ndarray,
+) -> tuple[float, tuple[float, float] | None]:
+    """肉鸽编队页右下角的「开始行动」：返回 `(最高分, 归一化中心或 None)`。"""
+    return _match_in_roi(
+        frame_bgr,
+        _get_rogue_start_templates(),
+        ROGUE_START_ROI_REF,
+        ROGUE_START_WORK_W,
+        ROGUE_START_WORK_H,
+    )
+
+
+def _match_in_roi(
+    frame_bgr: np.ndarray,
+    templates: list[np.ndarray],
+    roi_ref: tuple[int, int, int, int],
+    work_w: int,
+    work_h: int,
+) -> tuple[float, tuple[float, float] | None]:
     if not templates or frame_bgr is None or getattr(frame_bgr, "size", 0) == 0:
         return -1.0, None
     h, w = frame_bgr.shape[:2]
     if w <= 0 or h <= 0:
         return -1.0, None
 
-    x0 = max(0, min(w - 1, int(round(START_ROI_REF[0] * w / START_REF_W))))
-    y0 = max(0, min(h - 1, int(round(START_ROI_REF[1] * h / START_REF_H))))
-    x1 = max(x0 + 1, min(w, int(round(START_ROI_REF[2] * w / START_REF_W))))
-    y1 = max(y0 + 1, min(h, int(round(START_ROI_REF[3] * h / START_REF_H))))
+    x0 = max(0, min(w - 1, int(round(roi_ref[0] * w / START_REF_W))))
+    y0 = max(0, min(h - 1, int(round(roi_ref[1] * h / START_REF_H))))
+    x1 = max(x0 + 1, min(w, int(round(roi_ref[2] * w / START_REF_W))))
+    y1 = max(y0 + 1, min(h, int(round(roi_ref[3] * h / START_REF_H))))
     patch = _to_gray_patch(frame_bgr[y0:y1, x0:x1])
     if patch.size == 0:
         return -1.0, None
 
-    roi = cv2.resize(patch, (START_WORK_W, START_WORK_H), interpolation=cv2.INTER_AREA)
+    roi = cv2.resize(patch, (work_w, work_h), interpolation=cv2.INTER_AREA)
 
     best_score = -1.0
     best_center: tuple[float, float] | None = None
@@ -138,8 +177,8 @@ def _match_start_template(
             best_score = score
             cx_work = loc[0] + tw / 2.0
             cy_work = loc[1] + th / 2.0
-            cx = x0 + cx_work * (x1 - x0) / float(START_WORK_W)
-            cy = y0 + cy_work * (y1 - y0) / float(START_WORK_H)
+            cx = x0 + cx_work * (x1 - x0) / float(work_w)
+            cy = y0 + cy_work * (y1 - y0) / float(work_h)
             best_center = (float(cx / w), float(cy / h))
     return best_score, best_center
 
@@ -218,6 +257,7 @@ def find_start_button(
 
     Strategy:
     1. Primary: template match `StartOperation.png` in the scaled bottom-right ROI.
+       肉鸽编队页：再用 `StartOperationRoguelike.png` 在右下角最底下找。
     2. Fallback: run `ocr_text_boxes` in the bottom-right ROI searching for
        「开始行动 / 开始作战 / 开始」 text boxes.
     """
@@ -228,6 +268,10 @@ def find_start_button(
         return None
 
     score, center = _match_start_template(frame_bgr)
+    if center is not None and score >= float(threshold):
+        return center
+
+    score, center = _match_rogue_start_template(frame_bgr)
     if center is not None and score >= float(threshold):
         return center
 

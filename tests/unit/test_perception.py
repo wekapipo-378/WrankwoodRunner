@@ -751,6 +751,28 @@ class TestStageDetector:
         assert fallback_btn[0] == pytest.approx(1660.0 / 1920.0)
         assert fallback_btn[1] == pytest.approx(750.0 / 1080.0)
 
+    def test_find_start_button_roguelike_squad(self) -> None:
+        """肉鸽编队页：开始行动在右下角最底下；能找到，但不算普通编队页。"""
+        corner_path = Path(__file__).resolve().parents[1] / "fixtures" / "roguelike" / "squad_start_corner.png"
+        corner = cv2.imdecode(np.fromfile(str(corner_path), dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert corner is not None
+        # 实机截图（1920x1080）右下角 (1360, 880) 起的一块，其余涂暗
+        frame = np.full((1080, 1920, 3), 30, dtype=np.uint8)
+        frame[880:1080, 1360:1920] = corner
+
+        btn = find_start_button(frame, use_ocr_fallback=False)
+        assert btn is not None
+        # 按钮「开始行动」+ 箭头约在 x 1415~1885、y 935~1045
+        assert 1415 / 1920 < btn[0] < 1885 / 1920
+        assert 935 / 1080 < btn[1] < 1045 / 1080
+        assert is_start_screen(frame) is False
+
+        frame_720 = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
+        btn_720 = find_start_button(frame_720, use_ocr_fallback=False)
+        assert btn_720 is not None
+        assert btn_720[0] == pytest.approx(btn[0], abs=0.01)
+        assert btn_720[1] == pytest.approx(btn[1], abs=0.01)
+
     def test_hud_begin_score(self) -> None:
         tpl = cv2.imread(
             os.path.join(bundle_root(), "wwr", "resources", "BattleOfficiallyBegin.png"),
