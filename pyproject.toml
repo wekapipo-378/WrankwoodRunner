@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wwr"
-version = "0.2.0-alpha.1"
+version = "0.2.0"
 description = "WrankwoodAssistantArknights v2 — Arknights PC frame-level axis editor, observer, and executor"
 readme = "README.md"
 license = { text = "MIT" }

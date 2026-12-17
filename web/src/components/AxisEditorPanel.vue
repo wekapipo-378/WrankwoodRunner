@@ -19,6 +19,9 @@ import type { ActionKind, ActionRuntimeResult, AxisAction, Direction } from '../
 
 const { axis, runtime, selectedActionId, dirty } = useWwrStore()
 
+// 0.2.0 先不开放执行条件（when）；以后放开改成 true
+const CONDITIONS_ENABLED = false
+
 type PopupMenuState =
   | { type: 'kind'; actionId: string; top: number; left: number }
   | { type: 'dir'; actionId: string; top: number; left: number }
@@ -651,7 +654,7 @@ onBeforeUnmount(() => {
                   </label>
 
                   <!-- when expression -->
-                  <div class="flex items-center gap-2 flex-1 min-w-[220px]">
+                  <div v-if="CONDITIONS_ENABLED" class="flex items-center gap-2 flex-1 min-w-[220px]">
                     <span class="text-[12px] text-[#8ba09b] shrink-0">执行条件</span>
                     <div class="relative flex-1 min-w-0 flex items-center">
                       <input
@@ -676,7 +679,7 @@ onBeforeUnmount(() => {
                 </div>
 
                 <!-- Quick Presets -->
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
+                <div v-if="CONDITIONS_ENABLED" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
                   <span class="text-[#8ba09b]">快捷条件：</span>
                   <button
                     v-for="p in CONDITION_PRESETS"

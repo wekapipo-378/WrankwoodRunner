@@ -23,6 +23,9 @@ const emit = defineEmits<{
 
 const { busy, runtime, axis } = useWwrStore()
 
+// 0.2.0 先不开放录轴（录轴判定还没实机验证）；以后放开改成 true
+const RECORDING_ENABLED = false
+
 const timecode = computed(() => frameToTimecode(runtime.clock.frame))
 
 const phaseText = computed(() => {
@@ -236,6 +239,7 @@ function onClockModeChange(ev: Event): void {
         </button>
 
         <button
+          v-if="RECORDING_ENABLED"
           type="button"
           class="tabular"
           :class="runtime.recording ? 'btn-danger' : 'btn-blue'"

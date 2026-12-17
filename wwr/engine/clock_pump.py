@@ -32,6 +32,8 @@ OCR_POLL_INTERVAL_S: float = 0.4  # 暂停（面板打开）时：0.4 秒看一�
 # WinRT 18:34 采帧 16.7ms / RapidOCR 18:31 采帧 33.4ms，降到 1.2 秒一次也没救。
 # 所以跑图时干脆不做后台识字；暂停时仍按 0.4 秒一次（面板条件要用）。
 OCR_POLL_WHILE_RUNNING: bool = False
+# 0.2.0 战斗中暂停时也不在后台读字（用户 2026-12-16 定：读字只留给认关卡）
+OCR_POLL_ENABLED: bool = False
 VALID_CLOCK_MODES: tuple[ClockMode, ...] = ("cost_bar", "logic_icon", "hybrid")
 
 
@@ -511,7 +513,8 @@ class ClockPump:
         self._check_lifecycle_alerts(clk)
 
         if (
-            clk.in_battle
+            OCR_POLL_ENABLED
+            and clk.in_battle
             and pkt is not None
             and pkt.bgr is not None
             and (not clk.running or OCR_POLL_WHILE_RUNNING)
