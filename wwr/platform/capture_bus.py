@@ -6,7 +6,9 @@ Channel A (`RoiTick` bounded ordered queues per subscriber):
 
 Channel B (`FramePacket` atomic single-slot `latest()`):
     Full cropped BGR content frame published with `bgr.setflags(write=False)` so no
-    downstream consumer can mutate shared image memory in-place.
+    downstream consumer can mutate shared image memory in-place. Live WGC frames are
+    converted BGRA->BGR lazily, on first ``packet.bgr`` access (2026-12-16): the clock only
+    needs the tiny ROIs, which are cut straight from the BGRA buffer every frame.
 """
 
 from __future__ import annotations
@@ -83,6 +85,12 @@ def bgra_to_bgr(img: np.ndarray) -> np.ndarray:
     rows = max(1, CV_SINGLE_CORE_PIXELS // max(1, w))
     for y in range(0, h, rows):
         cv2.cvtColor(img[y : y + rows], cv2.COLOR_BGRA2BGR, dst=out[y : y + rows])
+    return out
+
+
+def _frozen_bgr(img: np.ndarray) -> np.ndarray:
+    out = bgra_to_bgr(img)
+    out.setflags(write=False)
     return out
 
 
@@ -354,13 +362,7 @@ class CaptureBus:
         with self._lock:
             self._geom = updated
             if self._latest is not None and self._latest.geom == geom:
-                self._latest = FramePacket(
-                    seq=self._latest.seq,
-                    timespan_s=self._latest.timespan_s,
-                    mono_s=self._latest.mono_s,
-                    bgr=self._latest.bgr,
-                    geom=updated,
-                )
+                self._latest = self._latest.with_geom(updated)
         return updated
 
     def _publish_readonly_frame(
@@ -369,8 +371,15 @@ class CaptureBus:
         timespan_s: float,
         mono_s: float,
         geom: ViewportGeometry,
+        *,
+        lazy_bgra: bool = False,
     ) -> FramePacket:
-        """Publish a read-only content BGR frame to both Channel B and Channel A."""
+        """Publish a read-only content frame to both Channel B and Channel A.
+
+        ``lazy_bgra``: ``cropped_ro`` is a view into the WGC BGRA buffer (each frame owns
+        its own native memory, checked 2026-12-16). ROIs are cut from it directly; the full
+        BGR copy is made only when someone reads ``packet.bgr``.
+        """
         with self._lock:
             self._seq += 1
             seq = self._seq
@@ -382,13 +391,22 @@ class CaptureBus:
             mono_s=mono_s,
             geom=geom,
         )
-        packet = FramePacket(
-            seq=seq,
-            timespan_s=timespan_s,
-            mono_s=mono_s,
-            bgr=cropped_ro,
-            geom=geom,
-        )
+        if lazy_bgra:
+            packet = FramePacket(
+                seq=seq,
+                timespan_s=timespan_s,
+                mono_s=mono_s,
+                geom=geom,
+                make_bgr=lambda: _frozen_bgr(cropped_ro),
+            )
+        else:
+            packet = FramePacket(
+                seq=seq,
+                timespan_s=timespan_s,
+                mono_s=mono_s,
+                bgr=cropped_ro,
+                geom=geom,
+            )
 
         with self._lock:
             self._latest = packet
@@ -598,8 +616,7 @@ class CaptureBus:
         rw = max(1, min(rw, actual_cw - cx))
         rh = max(1, min(rh, actual_ch - cy))
 
-        cropped = bgra_to_bgr(client[cy : cy + rh, cx : cx + rw])
-        cropped.setflags(write=False)
+        content = client[cy : cy + rh, cx : cx + rw]  # 还是 BGRA，用到整张图时才转
 
         mono_s = time.perf_counter()
         try:
@@ -624,7 +641,7 @@ class CaptureBus:
             content_w=rw,
             content_h=rh,
         )
-        self._publish_readonly_frame(cropped, ts, mono_s, geom)
+        self._publish_readonly_frame(content, ts, mono_s, geom, lazy_bgra=True)
 
     def _run(self) -> None:
         try:

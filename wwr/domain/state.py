@@ -5,6 +5,8 @@ Zero Win32 / OpenCV / numpy runtime dependencies.
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,13 +32,56 @@ class RoiTick:
     cost_icon_white: int | None = None
 
 
-@dataclass(frozen=True)
 class FramePacket:
-    seq: int
-    timespan_s: float
-    mono_s: float
-    bgr: Any
-    geom: ViewportGeometry
+    """抓到的一帧（只读）。
+
+    ``bgr`` 可以直接给，也可以给 ``make_bgr``：第一次读 ``bgr`` 时才转出来，之后一直用这一份。
+    记帧每帧只看费用条那一小条，整张图大多数帧没人看，用到时再转能省下每帧约 1 毫秒（2026-12-16）。
+    """
+
+    __slots__ = ("seq", "timespan_s", "mono_s", "geom", "_bgr", "_make_bgr", "_bgr_lock")
+
+    def __init__(
+        self,
+        seq: int,
+        timespan_s: float,
+        mono_s: float,
+        bgr: Any = None,
+        geom: ViewportGeometry | None = None,
+        *,
+        make_bgr: Callable[[], Any] | None = None,
+    ) -> None:
+        set_ = object.__setattr__
+        set_(self, "seq", seq)
+        set_(self, "timespan_s", timespan_s)
+        set_(self, "mono_s", mono_s)
+        set_(self, "geom", geom)
+        set_(self, "_bgr", bgr)
+        set_(self, "_make_bgr", make_bgr if bgr is None else None)
+        set_(self, "_bgr_lock", threading.Lock())
+
+    @property
+    def bgr(self) -> Any:
+        if self._make_bgr is None:
+            return self._bgr
+        with self._bgr_lock:
+            make = self._make_bgr
+            if make is not None:
+                object.__setattr__(self, "_bgr", make())
+                object.__setattr__(self, "_make_bgr", None)  # 放掉原始画面
+        return self._bgr
+
+    def with_geom(self, geom: ViewportGeometry) -> FramePacket:
+        """换几何、共用同一份画面（没转过的也不在这里转）。"""
+        return FramePacket(
+            self.seq, self.timespan_s, self.mono_s, geom=geom, make_bgr=lambda: self.bgr
+        )
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError("FramePacket is read-only")
+
+    def __repr__(self) -> str:
+        return f"FramePacket(seq={self.seq}, timespan_s={self.timespan_s}, mono_s={self.mono_s})"
 
 
 @dataclass(frozen=True)
