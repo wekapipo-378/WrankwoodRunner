@@ -30,6 +30,8 @@ class RoiTick:
     # 费用图标（白色菱形「C」，不透明）的白度 0..255；None = 没取到。
     # 选方向时游戏把底部 UI 调暗，费用条认满条的门槛跟着它变。
     cost_icon_white: int | None = None
+    # 鼠标压在费用条上（实机抓屏时读系统鼠标位置）；None = 不知道（录像重放 / 测试）。
+    cursor_on_bar: bool | None = None
 
 
 class FramePacket:
@@ -113,7 +115,11 @@ class ClockSnapshot:
     cycle_len: int | None = None
     rate_percent: float | None = None
     bar_width: int | None = None
+    # 费用条条帽比轨道亮多少（测 CAP_DARK 门槛用，只记录不参与判断）
+    cap_diff: float | None = None
     warn: str = ""
+    # 费用条跟丢后接不回来（对得上的位置不止一处）：本把后面的帧号不算数，执行器停手
+    frame_unreliable: bool = False
     source: str = "cost_bar"
 
 

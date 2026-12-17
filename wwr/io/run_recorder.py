@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, TextIO
 
 from wwr.domain.events import RuntimeEvent
-from wwr.domain.state import ClockSnapshot
+from wwr.domain.state import ClockSnapshot, RoiTick
 from wwr.paths import app_root
 
 INPUT_FIELDS: tuple[str, ...] = (
@@ -41,6 +41,7 @@ CLOCK_FIELDS: tuple[str, ...] = (
     "cycle_len",
     "rate_percent",
     "bar_width",
+    "cap_diff",
     "source",
     "warn",
 )
@@ -58,6 +59,16 @@ PAUSE_FIELDS: tuple[str, ...] = (
     "lead_s",
     "speed_m",
 )
+
+
+# 存费用条原图：前 10 圈（第 301 帧以前，留点余量）回费帧前后 2 帧
+CAP_STRIP_MAX_FRAME = 305
+CAP_STRIP_PHASES = frozenset({28, 29, 0, 1, 2})
+CAP_STRIP_LIMIT = 3000
+
+
+def _flag(v: bool | None) -> str:
+    return "na" if v is None else ("1" if v else "0")
 
 
 def _default_stamp() -> str:
@@ -90,6 +101,7 @@ class RunRecorder:
         self.clock_path = os.path.join(self.run_dir, "clock.csv")
         self.pause_log_path = os.path.join(self.run_dir, "pause_log.csv")
         self.input_path = os.path.join(self.run_dir, "input.csv")
+        self.cap_strips_dir = os.path.join(self.run_dir, "cap_strips")
 
         self._auto_flush = auto_flush
         self._lock = threading.Lock()
@@ -102,6 +114,9 @@ class RunRecorder:
         self._pause_writer: csv.DictWriter[str] | None = None
         self._input_fh: TextIO | None = None
         self._input_writer: csv.DictWriter[str] | None = None
+
+        self._last_cap_strip: Any = None
+        self._cap_strip_count = 0
 
         os.makedirs(self.run_dir, exist_ok=True)
 
@@ -173,6 +188,42 @@ class RunRecorder:
             writer.writerow(row)
             if self._auto_flush:
                 fh.flush()
+
+    def record_cap_strip(self, tick: RoiTick, clk: ClockSnapshot) -> None:
+        """开局 10 圈里回费前后几帧的费用条原图（无损 PNG，10×195 灰度，不含账号信息）。
+
+        前 10 圈每次回费条空两帧（0/30 暗帽、1/30 不暗），停在这两帧上时条帽常认错
+        （2026-12-17 1-7 实机第 60 帧）；存下来看清各种状态下条帽的样子。和上一张一模一样的不存。
+        """
+        f = int(clk.frame)
+        if not clk.in_battle or f <= 0 or f > CAP_STRIP_MAX_FRAME or f % 30 not in CAP_STRIP_PHASES:
+            return
+        strip = tick.bar_strip
+        if strip is None or getattr(strip, "size", 0) == 0:
+            return
+        import cv2
+        import numpy as np
+
+        arr = np.asarray(strip)
+        with self._lock:
+            if self._closed or self._cap_strip_count >= CAP_STRIP_LIMIT:
+                return
+            last = self._last_cap_strip
+            if last is not None and last.shape == arr.shape and np.array_equal(last, arr):
+                return
+            self._last_cap_strip = arr.copy()
+            self._cap_strip_count += 1
+            n = self._cap_strip_count
+        cap = "na" if clk.cap_diff is None else f"{clk.cap_diff:+.1f}"
+        name = (
+            f"{n:04d}_seq{int(tick.seq)}_f{f}_w{clk.bar_width}_run{_flag(clk.running)}"
+            f"_bul{_flag(clk.bullet)}_x{clk.speed_m:g}_cap{cap}"
+            f"_icon{tick.cost_icon_white if tick.cost_icon_white is not None else 'na'}.png"
+        )
+        os.makedirs(self.cap_strips_dir, exist_ok=True)
+        ok, buf = cv2.imencode(".png", arr)
+        if ok:
+            buf.tofile(os.path.join(self.cap_strips_dir, name))
 
     def record_input_row(
         self,

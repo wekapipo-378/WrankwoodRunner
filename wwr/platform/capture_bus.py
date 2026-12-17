@@ -169,12 +169,46 @@ def cost_icon_white(gray: np.ndarray | None) -> int | None:
     return int(np.percentile(gray, 90))
 
 
+# 游戏鼠标箭头相对热点（箭头尖）占的范围（1080p 参考像素，留了余量）
+CURSOR_BOX_REF: tuple[int, int, int, int] = (-4, -4, 26, 38)
+
+
+def cursor_screen_pos() -> tuple[int, int] | None:
+    """系统鼠标位置（屏幕物理像素）；读不到 / 非 Windows 返回 None。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        pt = wintypes.POINT()
+        if not ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):  # type: ignore[attr-defined]
+            return None
+        return int(pt.x), int(pt.y)
+    except Exception:
+        return None
+
+
+def cursor_on_bar(cursor_screen: tuple[int, int] | None, geom: ViewportGeometry) -> bool | None:
+    """鼠标箭头是否压到费用条（参考 CostBarRulerPlus：鼠标框和费用条框相交就算）。"""
+    if cursor_screen is None:
+        return None
+    s = geom.vscale
+    cx = cursor_screen[0] - geom.client_left - geom.content_x
+    cy = cursor_screen[1] - geom.client_top - geom.content_y
+    x0, y0, x1, y1 = geom.ui_bottom_box_ref_to_content(*BAR_STRIP_ROI_REF)
+    dx0, dy0, dx1, dy1 = CURSOR_BOX_REF
+    return not (
+        cx + dx1 * s < x0 or cx + dx0 * s > x1 or cy + dy1 * s < y0 or cy + dy0 * s > y1
+    )
+
+
 def extract_roi_tick(
     bgr: np.ndarray,
     seq: int,
     timespan_s: float,
     mono_s: float,
     geom: ViewportGeometry,
+    *,
+    cursor_screen: tuple[int, int] | None = None,
 ) -> RoiTick:
     """Extract all compact read-only HUD/clock ROIs from a content BGR frame.
 
@@ -222,6 +256,7 @@ def extract_roi_tick(
         speed_white=speed_white,
         speed_peak=speed_peak,
         cost_icon_white=icon_white,
+        cursor_on_bar=cursor_on_bar(cursor_screen, geom),
     )
 
 
@@ -390,6 +425,7 @@ class CaptureBus:
             timespan_s=timespan_s,
             mono_s=mono_s,
             geom=geom,
+            cursor_screen=cursor_screen_pos() if self.hwnd > 0 else None,
         )
         if lazy_bgra:
             packet = FramePacket(

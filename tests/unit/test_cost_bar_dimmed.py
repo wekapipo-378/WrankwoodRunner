@@ -36,9 +36,16 @@ def _gray(name: str) -> np.ndarray:
     [
         ("full", 255, "full", 180),
         ("dim_full", 155, "full", 180),
+        # 子弹时间停住的空条：底色 35（调暗后 21），往条那边变暗、条帽 ÷ 底色 0.87 = 0/30。
+        # 12-16 按「条帽 − 底色只有 −5，不算暗」改标过 1/30；2026-12-17 实机停在真 1/30 时
+        # 条帽是往上亮的（比值约 2），这两张是 0/30（见 CAP_DARK_RATIO、test_cost_bar_cap_ratio）。
         ("empty", 255, "0/30", 0),
         ("dim_empty", 155, "0/30", 0),
         ("or8_fill30", 255, "fill", 30),
+        # 敌人从半透明空槽后面走过（2026-12-17 1-7 录屏第 52 秒）：自动分界线会量成 0，
+        # 只认够白的列就量得准；白条本身不透明。
+        ("enemy30", 254, "fill", 30),
+        ("enemy49", 254, "fill", 49),
     ],
 )
 def test_real_strips_with_icon_white(name: str, white: int, kind: str, width: int) -> None:

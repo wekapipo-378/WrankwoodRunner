@@ -69,6 +69,7 @@ EXIT_REASON_TEXT: dict[str, str] = {
     "user_stop": "用户停止",
     "out_of_battle": "离开战斗",
     "rollback": "帧号回退",
+    "frame_unreliable": "帧号不可靠",
     "bullet_exit_failed": "退出子弹时间失败",
     "end_pause": "轴打完后暂停",
     "abandon": "扣血到了设定值，放弃这一把",
@@ -649,6 +650,17 @@ class AxisScheduler:
                 message=msg,
             )
             self._stop_with_reason("out_of_battle")
+            raise StopRequested(msg)
+
+        if snap.in_battle and snap.frame_unreliable:
+            # 费用条跟丢后接不回来：帧号不算数，宁可报失败也不按错的帧号执行
+            msg = f"{snap.warn or '帧号不可靠'}，已自动停轴"
+            logger.warning(msg)
+            self.state_store.set_error(msg)
+            self.event_bus.publish(
+                "auto_stop", reason="frame_unreliable", frame=int(snap.frame), message=msg
+            )
+            self._stop_with_reason("frame_unreliable")
             raise StopRequested(msg)
 
         cur = int(snap.frame)

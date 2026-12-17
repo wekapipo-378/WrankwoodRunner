@@ -40,10 +40,15 @@ def make_bar_strip(
     track: int = 80,
     fill_val: int = 245,
     border_val: int = 30,
-    cap_delta: int = 60,
+    cap_delta: int = -2,
+    dark_delta: int = -26,
     occluded: bool = False,
 ) -> np.ndarray:
-    """Build a read-only (10, 195) uint8 bar_strip matching CaptureBus geometry."""
+    """Build a read-only (10, 195) uint8 bar_strip matching CaptureBus geometry.
+
+    条帽按 2026-12-16 OR-8 实机量的两档造：``cap_bright``（清零最后一帧）比轨道暗约 2，
+    其余比轨道暗约 26。游戏里没有真正「亮」的条帽。
+    """
     if occluded:
         arr = np.full((10, 195), 5, dtype=np.uint8)
         arr.setflags(write=False)
@@ -52,8 +57,7 @@ def make_bar_strip(
     arr = np.full((10, 195), track, dtype=np.uint8)
     # Reference area x=3..8, cap x=12..14, border x=14, slot x=15..195
     arr[:, 14] = border_val
-    if cap_bright:
-        arr[2:8, 12:14] = min(255, track + cap_delta)
+    arr[:, 12:14] = max(0, min(255, track + (cap_delta if cap_bright else dark_delta)))
     w = max(0, min(180, int(width)))
     if w > 0:
         arr[2:8, 15 : 15 + w] = fill_val

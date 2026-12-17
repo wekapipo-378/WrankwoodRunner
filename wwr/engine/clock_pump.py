@@ -86,6 +86,7 @@ class ClockPump:
         self._on_battle_exit = on_battle_exit
         self._on_zero_width_warn = on_zero_width_warn
         self._on_clock_tick = on_clock_tick
+        self._on_strip: Callable[[RoiTick, ClockSnapshot], None] | None = None
 
         self._lock = threading.RLock()
         self._clock_lock = threading.RLock()
@@ -229,6 +230,11 @@ class ClockPump:
     def set_clock_tick_callback(self, cb: Callable[[ClockSnapshot], None] | None) -> None:
         with self._lock:
             self._on_clock_tick = cb
+
+    def set_strip_callback(self, cb: Callable[[RoiTick, ClockSnapshot], None] | None) -> None:
+        """每张画面的原始 ROI 和记帧结果（存费用条原图用）。"""
+        with self._lock:
+            self._on_strip = cb
 
     def _spawn_entry_pause_callback(self, cb: Callable[[], None] | None) -> None:
         if cb is None:
@@ -508,11 +514,17 @@ class ClockPump:
 
         with self._lock:
             tick_cb = self._on_clock_tick
+            strip_cb = self._on_strip
         if tick_cb is not None:
             try:
                 tick_cb(clk)
             except Exception:
                 logger.debug("Clock tick callback failed", exc_info=True)
+        if strip_cb is not None:
+            try:
+                strip_cb(tick, clk)
+            except Exception:
+                logger.debug("Strip callback failed", exc_info=True)
 
         self._check_lifecycle_alerts(clk)
 

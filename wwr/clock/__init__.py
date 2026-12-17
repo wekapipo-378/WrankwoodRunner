@@ -9,7 +9,7 @@ from wwr.domain.axis import ClockMode
 from .cost_bar_clock import (
     ADAPTIVE_MIN_GAP,
     ADAPTIVE_MIN_ROWS,
-    CAP_DARK,
+    CAP_DARK_RATIO,
     FILL_WIDTHS,
     FULL_MIN,
     STRIP_BAR_X0,
@@ -163,7 +163,7 @@ __all__ = [
     "STRIP_BAR_X1",
     "FILL_WIDTHS",
     "FULL_MIN",
-    "CAP_DARK",
+    "CAP_DARK_RATIO",
     "ADAPTIVE_MIN_GAP",
     "ADAPTIVE_MIN_ROWS",
     "measure_bar_strip",

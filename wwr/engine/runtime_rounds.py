@@ -213,6 +213,9 @@ class NavRoundsMixin:
         self._clock_pump.set_clock_tick_callback(
             lambda clk: None if recorder.closed else recorder.record_clock_row(clk)
         )
+        self._clock_pump.set_strip_callback(
+            lambda tick, clk: None if recorder.closed else recorder.record_cap_strip(tick, clk)
+        )
         set_input_hook(self._input_hook(recorder))
         set_state_hook(self._state_hook(recorder))
         return scheduler, primitives, recorder, unsub
@@ -274,6 +277,7 @@ class NavRoundsMixin:
         with self._lock:
             if self._recorder is recorder:
                 self._clock_pump.set_clock_tick_callback(None)
+                self._clock_pump.set_strip_callback(None)
                 self._recorder = self._recorder_unsub = None
             if self._scheduler is scheduler:
                 self._scheduler = None

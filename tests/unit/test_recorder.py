@@ -618,3 +618,33 @@ class TestWwrRuntimeRecordingIntegration:
         monkeypatch.setattr(WwrRuntime, "is_running", property(lambda _self: True))
         with pytest.raises(RuntimeError, match="轴正在运行中"):
             rt.start_recording()
+
+
+def test_record_cap_strip_saves_early_refill_frames_once(tmp_path) -> None:
+    """开局 10 圈回费前后几帧的费用条原图存成 PNG；同一张不重复存，别的帧不存。"""
+    from dataclasses import replace as _replace
+
+    import numpy as np
+
+    from tests.unit.test_clocks import make_bar_strip, make_tick
+    from wwr.domain.state import ClockSnapshot
+    from wwr.io.run_recorder import RunRecorder
+
+    rec = RunRecorder(str(tmp_path / "run"))
+    base = ClockSnapshot(pkt_seq=1, sample_ts=1.0, frame=60, in_battle=True, running=False,
+                         bullet=True, bar_width=0, cap_diff=-5.1)
+    strip = make_bar_strip(0)
+    rec.record_cap_strip(make_tick(1, 1.0, bar_strip=strip), base)
+    rec.record_cap_strip(make_tick(2, 1.1, bar_strip=strip), _replace(base, pkt_seq=2))  # 同一张
+    rec.record_cap_strip(make_tick(3, 1.2, bar_strip=make_bar_strip(5)), _replace(base, frame=62))
+    rec.record_cap_strip(make_tick(4, 1.3, bar_strip=make_bar_strip(80)), _replace(base, frame=75))
+    rec.record_cap_strip(make_tick(5, 1.4, bar_strip=make_bar_strip(0)), _replace(base, frame=360))
+    rec.close()
+    files = sorted(p.name for p in (tmp_path / "run" / "cap_strips").iterdir())
+    assert len(files) == 2
+    assert files[0].startswith("0001_seq1_f60_w0_run0_bul1_x1_cap-5.1")
+    import cv2
+
+    img = cv2.imdecode(np.fromfile(str(tmp_path / "run" / "cap_strips" / files[0]), np.uint8),
+                       cv2.IMREAD_UNCHANGED)
+    assert img.shape == strip.shape and np.array_equal(img, strip)

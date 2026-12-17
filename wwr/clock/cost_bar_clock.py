@@ -65,7 +65,17 @@ MAX_TEXT = (97, 126)  # 「MAX」三个字
 MAX_SIDE_TOL = 8.0
 MAX_TEXT_GAP = 0.2  # 字的中位亮度至少比灰条亮这么多倍白
 MAX_GRAY_RANGE = (0.42, 0.75)  # 灰条是图标白的多少倍
-CAP_DARK = 5.0
+# 条帽只有两档：两帧清零的第 1 帧（0/30）「暗」，其余（清零最后一帧、单帧清零、条在长）「不暗」。
+# 暂停 / 子弹时间整屏按比例变暗，「条帽 − 底色」跟着变（0/30 在子弹停住时只有 −5，过了旧门槛 −6.5），
+# 所以看「条帽 ÷ 底色」：2026-12-17 1-7 实机两把 489 张，0/30 在运行、暂停、子弹运行、子弹停住
+# 都是 0.78~0.87，1/30 和条在长都 ≥0.96。门槛取中间；比值 >= CAP_DARK_RATIO 算「不暗」= cap_bright。
+CAP_DARK_RATIO = 0.91
+# 进出子弹时间那一下底色和条帽不同步变暗 / 变亮，会有一张条帽假亮（进：标志变后第 2~3 张；
+# 出：第 1 张，都是暂停图标还显示停着的时候）。标志变后这么久里、图标是停着、条宽 0 的张
+# 不拿来推帧号；这时游戏停着（WWR 都在暂停里进出），步进从按「继续」到走帧实测至少 90ms。
+BULLET_FLIP_SKIP_S = 0.07
+# 白条约 1 倍图标白，满费灰条约 0.57 倍，空槽约 0.27 倍（后面有敌人也不超过 70/255）。
+FILL_WHITE_RATIO = 0.78
 ADAPTIVE_MIN_GAP = 12.0
 ADAPTIVE_MIN_ROWS = 4
 
@@ -194,10 +204,18 @@ def _adaptive_levels_strip(
 
 
 def _adaptive_width_strip(body: np.ndarray, white: float | None = None) -> int:
-    """Measure cost bar fill width using dual-level adaptive thresholding."""
+    """Measure cost bar fill width.
+
+    读得到费用图标白度时只认「够白」的列（FILL_WHITE_RATIO × 图标白）：白条不透明，
+    空槽半透明、后面走过的敌人会透出来，自动分界线会被带歪、把条量成 0（2026-12-17 1-7 录屏）。
+    图标白度读不到时照旧用自动分界线。
+    """
     threshold, _track, _lo, _hi, full = _adaptive_levels_strip(body, white)
     if full:
         return STRIP_BAR_X1 - STRIP_BAR_X0
+    if white is not None and white >= ICON_WHITE_MIN:
+        fill_min = FILL_WHITE_RATIO * min(255.0, float(white))
+        return _run_from_slot_start(body, fill_min, min_rows=ADAPTIVE_MIN_ROWS)
     if threshold is None:
         return 0
     return _run_from_slot_start(body, threshold, min_rows=ADAPTIVE_MIN_ROWS)
@@ -206,7 +224,10 @@ def _adaptive_width_strip(body: np.ndarray, white: float | None = None) -> int:
 def measure_bar_strip(
     bar_strip: np.ndarray | None, white: float | None = None
 ) -> tuple[int, bool, float]:
-    """Measure `(width, cap_bright, cap_diff)` from a 10x195 `bar_strip` ROI."""
+    """Measure `(width, cap_bright, cap_diff)` from a 10x195 `bar_strip` ROI.
+
+    ``cap_bright`` 看条帽 ÷ 底色（见 ``CAP_DARK_RATIO``）；``cap_diff`` = 条帽 − 底色，只记录。
+    """
     body = _extract_strip_body(bar_strip)
     if body.size == 0:
         return 0, False, 0.0
@@ -214,7 +235,8 @@ def measure_bar_strip(
     cap = float(body[:, STRIP_CAP_X0:STRIP_CAP_X1].mean())
     cap_diff = cap - ref
     width = _adaptive_width_strip(body, white)
-    return width, cap_diff >= CAP_DARK, cap_diff
+    cap_bright = ref > 0.0 and cap / ref >= CAP_DARK_RATIO
+    return width, cap_bright, cap_diff
 
 
 def classify_bar_strip(bar_strip: np.ndarray | None, white: float | None = None) -> BarMeasurement:
@@ -284,6 +306,9 @@ class CostBarClock:
     MAX_JUMP_CAP = 120
     FRAME_RATE_MAX = 60.0
     FAIL_RELOCK_COUNT = 3
+    # 跟丢期间按时间推算帧数的余量：抓屏时间匀速段实测 1083 帧差不到 1 帧（2026-12-14）
+    LOST_RATE_TOL = 0.03
+    LOST_FRAME_TOL = 2
     NEG_CONFIRM_FRAMES = 2
     # 暂停图标稳定这么久没见过「运行」，就认定游戏停着、帧号不往前推。
     # 实机：按暂停 / 子弹步进停下后，游戏最多再走帧 0.15 秒；
@@ -345,6 +370,18 @@ class CostBarClock:
         self._reanchored_on_last_tick = False
         self._last_update_t: float | None = None
         self._fail_streak = 0
+        # 跟丢（条被挡 / 对不上）期间帧号停在最后一次对上的地方，同时按暂停键、倍速键、
+        # 子弹时间和时间累计这段时间游戏可能走了几帧（下限 / 上限）；重新看清时只在这个范围里找。
+        self._lost = False
+        self._lost_lo = 0.0
+        self._lost_hi = 0.0
+        self._lost_t: float | None = None
+        self._lost_rate: tuple[float, float] = (0.0, self.FRAME_RATE_MAX)
+        self._ok_t: float | None = None
+        self._ok_rate: tuple[float, float] = (0.0, self.FRAME_RATE_MAX)
+        self._tick_rate: tuple[float, float] = (0.0, self.FRAME_RATE_MAX)
+        # 非空 = 帧号不可靠（跟丢后对得上的位置不止一处），一直挂到下一把开局 / resync
+        self._unreliable = ""
 
         self._neg_pending: bool | None = None
         self._neg_hits = 0
@@ -365,6 +402,8 @@ class CostBarClock:
         )
         self._running: bool | None = None
         self._last_running_t: float | None = None
+        self._bullet: bool | None = None
+        self._bullet_flip_t: float | None = None
 
         self._snapshot = ClockSnapshot(
             pkt_seq=0,
@@ -494,6 +533,8 @@ class CostBarClock:
             self._need_anchor = True
             self._arm_pending = True
             self._armed = False
+            self._clear_lost_locked()
+            self._unreliable = ""
             self._fail_streak = 0
             self._uncertainty = 0
             self._last_update_t = None
@@ -513,6 +554,9 @@ class CostBarClock:
                 else:
                     self._frame += n
                 self._uncertainty = max(0, self._uncertainty - n)
+                if self._lost:
+                    self._lost_lo = max(0.0, self._lost_lo - n)
+                    self._lost_hi = max(0.0, self._lost_hi - n)
                 self._last_delta = n
                 self._warn = ""
                 self._last_update_t = None
@@ -620,9 +664,132 @@ class CostBarClock:
         self._warn = ""
         self._last_update_t = None
         self._fail_streak = 0
+        self._clear_lost_locked()
+        self._unreliable = ""
         self._neg_pending = None
         self._neg_hits = 0
         self._last_running_t = None
+
+    # ---- 跟丢与接回 ----
+    def _clear_lost_locked(self) -> None:
+        self._lost = False
+        self._lost_lo = 0.0
+        self._lost_hi = 0.0
+        self._lost_t = None
+        self._ok_t = None
+
+    def _tick_rate_locked(self, hud: HudSnapshot, ts: float) -> tuple[float, float]:
+        """这一张画面时游戏每秒走几帧（下限, 上限）：停着 0；1/2 倍速 30/60；子弹时间、看不清就放宽。"""
+        if self._held_paused(hud.running, ts):
+            return (0.0, 0.0)
+        m = 2.0 if float(hud.speed_m) >= 1.5 else 1.0
+        if hud.running is None:
+            return (0.0, self.FRAME_RATE_MAX)
+        if hud.running is False or hud.bullet:
+            # 刚按暂停游戏还可能走一会；子弹时间走多慢不固定
+            return (0.0, 30.0 * m)
+        if not getattr(hud, "speed_drawn", True):
+            return (30.0, self.FRAME_RATE_MAX)
+        return (30.0 * m, 30.0 * m)
+
+    def _mark_ok_locked(self, ts: float) -> None:
+        self._ok_t = ts
+        self._ok_rate = self._tick_rate
+
+    def _enter_lost_locked(self, ts: float) -> None:
+        """从最后一次对上起累计：帧号、相位都停在那里。
+
+        只在开局 / 起锚后至少对上过一次才进来；一次都没对上（半路接上）照旧起锚。
+        """
+        if self._lost:
+            self._accumulate_lost_locked(ts)
+            return
+        self._lost = True
+        self._lost_lo = 0.0
+        self._lost_hi = 0.0
+        if self._ok_t is None:
+            self._lost_t = ts
+            self._lost_rate = self._tick_rate
+        else:
+            self._lost_t = self._ok_t
+            self._lost_rate = self._ok_rate
+            self._accumulate_lost_locked(ts)
+
+    def _accumulate_lost_locked(self, ts: float) -> None:
+        if self._lost_t is None:
+            self._lost_t = ts
+        dt = max(0.0, ts - self._lost_t)
+        lo = min(self._lost_rate[0], self._tick_rate[0])
+        hi = max(self._lost_rate[1], self._tick_rate[1])
+        self._lost_lo += dt * lo
+        self._lost_hi += dt * hi
+        self._lost_t = ts
+        self._lost_rate = self._tick_rate
+
+    def _lost_window(self) -> tuple[int, int]:
+        lo = max(0, int(math.floor(self._lost_lo * (1.0 - self.LOST_RATE_TOL))) - self.LOST_FRAME_TOL)
+        hi = int(math.ceil(self._lost_hi * (1.0 + self.LOST_RATE_TOL))) + self.LOST_FRAME_TOL
+        return lo, hi
+
+    def _relock_locked(self, width: int, cap_bright: bool, ts: float) -> None:
+        """跟丢后重新看清条：只在累计的帧数范围里找条长对得上的位置。
+
+        只有一处 → 接着数；一处都没有 → 还当被挡着；不止一处 → 帧号不可靠。
+        """
+        self._accumulate_lost_locked(ts)
+        lo, hi = self._lost_window()
+        speed = self._speed
+        period = max(1, self._period(speed))
+        if speed <= 0 or hi - lo >= period:
+            self._set_unreliable_locked(
+                f"看不清费用条太久（游戏可能走了 {lo}~{hi} 帧，超过一圈 {period} 帧）"
+            )
+            return
+        acc, since = self._acc, self._since
+        cands: list[tuple[int, int, int, int]] = []
+        for k in range(hi + 1):
+            if k >= lo:
+                err = self._error(acc, width, cap_bright, speed)
+                if err <= self.MATCH_TOL:
+                    cands.append((k, acc, since, err))
+            acc, since, _ = self._advance(acc, since, speed)
+        if not cands:
+            self._warn = (
+                f"费用条对不上（width={width}）：帧号停在 {self._frame}，"
+                f"等条重新看清（游戏可能已走 {lo}~{hi} 帧）"
+            )
+            self._last_delta = 0
+            self._uncertainty = 0
+            return
+        groups = 1 + sum(1 for a, b in zip(cands, cands[1:]) if b[0] - a[0] > 1)
+        if groups > 1:
+            ks = ", ".join(str(c[0]) for c in cands)
+            self._set_unreliable_locked(
+                f"费用条重新看清后对得上的位置不止一处（往后 {ks} 帧都可能）"
+            )
+            return
+        best_err = min(c[3] for c in cands)
+        tied = [c for c in cands if c[3] == best_err]
+        k, acc, since, _ = tied[0]
+        self._reset_pending_locked()
+        self._acc = acc
+        self._since = since
+        self._uncertainty = tied[-1][0] - k
+        self._frame += k
+        self._last_delta = k
+        self._warn = ""
+        self._clear_lost_locked()
+        self._mark_ok_locked(ts)
+
+    def _set_unreliable_locked(self, why: str) -> None:
+        self._unreliable = f"帧号不可靠：{why}；本把后面的动作不执行"
+        logger.warning(self._unreliable)
+        self._clear_lost_locked()
+        # 费用条自己重新起锚（只为让混合记帧接上按键记帧），帧号本身已经不算数
+        self._need_anchor = True
+        self._warn = self._unreliable
+        self._last_delta = 0
+        self._uncertainty = 0
 
     def _held_paused(self, running: bool | None, ts: float) -> bool:
         """暂停图标是暂停，且已经 ``PAUSED_HOLD_S`` 秒没见过运行（没见过就不算）。"""
@@ -700,7 +867,10 @@ class CostBarClock:
         if model == 0:
             if width != 0:
                 return 40 + width
-            return 0 if self._cap_at(acc, speed) == cap_bright else 30
+            # 条帽亮暗只用来在连着几帧 0 宽里挑一帧，对不上不算匹配失败：
+            # 实机亮帽以前常常过不了固定门槛，第 11 次回费以后清零只剩一帧、模型要它亮，
+            # 记 30 分会冻结帧号、1 倍速下还会起错锚（2026-12-16 OR-8 录屏）。
+            return 0 if self._cap_at(acc, speed) == cap_bright else 1
         return abs(model - width)
 
     def _state_ok(self, acc: int, width: int, cap_bright: bool, speed: int) -> bool:
@@ -1009,6 +1179,7 @@ class CostBarClock:
             self._fail_streak = 0
             self._warn = ""
             self._last_delta = 0
+            self._mark_ok_locked(ts)
             return
 
         use_neg = self._neg if neg_obs is None else bool(neg_obs)
@@ -1048,6 +1219,19 @@ class CostBarClock:
                     self._uncertainty = 0
                     return
 
+        if found is None and self._armed and self._ok_t is not None:
+            # 跟丢：帧号停在最后一次对上的地方，不重新起锚（起锚只定相位，帧号会错且不报警）
+            self._reset_pending_locked()
+            self._enter_lost_locked(ts)
+            lo, hi = self._lost_window()
+            self._warn = (
+                f"费用条对不上（width={width}）：帧号停在 {self._frame}，"
+                f"等条重新看清（游戏可能已走 {lo}~{hi} 帧）"
+            )
+            self._last_delta = 0
+            self._uncertainty = 0
+            return
+
         if found is None:
             self._reset_pending_locked()
             self._fail_streak += 1
@@ -1062,6 +1246,12 @@ class CostBarClock:
             return
 
         k, acc, since, unc, _err = found
+        if self._gap_ambiguous(dt, k, limit, self._speed) and self._armed and self._ok_t is not None:
+            # 漏采太久：按这段时间里的暂停 / 倍速推算范围，再用条长定位
+            self._reset_pending_locked()
+            self._enter_lost_locked(ts)
+            self._relock_locked(width, cap_bright, ts)
+            return
         if self._gap_ambiguous(dt, k, limit, self._speed):
             self._reset_pending_locked()
             self._need_anchor = True
@@ -1081,6 +1271,7 @@ class CostBarClock:
         self._frame += k
         self._last_delta = k
         self._warn = ""
+        self._mark_ok_locked(ts)
         if neg_obs is not None:
             neg_changed = use_neg != self._neg
             self._neg = use_neg
@@ -1100,7 +1291,7 @@ class CostBarClock:
     def on_tick(self, tick: RoiTick, hud: HudSnapshot) -> ClockSnapshot:
         ts = tick.timespan_s if tick.timespan_s > 0.0 else tick.mono_s
         icon_white = getattr(tick, "cost_icon_white", None)
-        width, cap_bright, _cap_diff = measure_bar_strip(tick.bar_strip, icon_white)
+        width, cap_bright, cap_diff = measure_bar_strip(tick.bar_strip, icon_white)
         bar_visible = looks_like_cost_bar_strip(tick.bar_strip, icon_white)
         has_detail = bar_strip_has_detail(tick.bar_strip)
         cost_full = is_cost_full_strip(tick.bar_strip, icon_white)
@@ -1116,6 +1307,20 @@ class CostBarClock:
                 self._running = hud.running
             if hud.running is not False:
                 self._last_running_t = ts
+            self._tick_rate = self._tick_rate_locked(hud, ts)
+            bullet = bool(hud.bullet)
+            if self._bullet is not None and bullet != self._bullet:
+                self._bullet_flip_t = ts
+            self._bullet = bullet
+            # 刚进出子弹时间、图标停着：条宽 0 时条帽可能是一张假亮的闪图，这张不看
+            flip_blind = (
+                width == 0
+                and hud.running is False
+                and self._bullet_flip_t is not None
+                and ts - self._bullet_flip_t <= BULLET_FLIP_SKIP_S
+            )
+            # 鼠标压在费用条上：这张不看（2026-12-17，参考 CostBarRulerPlus 的做法）
+            cursor_blocked = bool(getattr(tick, "cursor_on_bar", None))
 
             lc = self._lifecycle.update(
                 hud,
@@ -1147,6 +1352,7 @@ class CostBarClock:
                     # 条停住了：帧号冻住；等花掉费用、条重新走起来再锚定
                     self._reset_pending_locked()
                     self._need_anchor = True
+                    self._clear_lost_locked()
                     self._fail_streak = 0
                     self._uncertainty = 0
                     self._last_delta = 0
@@ -1156,7 +1362,7 @@ class CostBarClock:
                 elif self._arm_pending:
                     # Apply any carry-over rate events due at the starting frame before anchoring.
                     due_events.extend(self._apply_rate_events_locked())
-                    if bar_visible:
+                    if bar_visible and not cursor_blocked:
                         self._update_fp24_locked(width, cap_bright, neg_raw, ts)
                         if not self._need_anchor:
                             self._armed = True
@@ -1165,27 +1371,42 @@ class CostBarClock:
                         self._last_delta = 0
                         self._reanchored_on_last_tick = False
                 else:
-                    if not bar_visible:
+                    if not bar_visible or cursor_blocked:
                         self._reset_pending_locked()
-                        self._fail_streak += 1
-                        if self._fail_streak >= self.FAIL_RELOCK_COUNT:
-                            self._need_anchor = True
-                        self._warn = "费用条不可见（被遮挡或画面异常）：帧号暂时冻结"
+                        why = "鼠标压在费用条上" if cursor_blocked else "费用条不可见（被遮挡或画面异常）"
+                        if self._armed and not self._need_anchor and self._ok_t is not None:
+                            self._enter_lost_locked(ts)
+                            lo, hi = self._lost_window()
+                            self._warn = (
+                                f"{why}：帧号停在 {self._frame}，等条重新看清"
+                                f"（游戏可能已走 {lo}~{hi} 帧）"
+                            )
+                        else:
+                            self._fail_streak += 1
+                            if self._fail_streak >= self.FAIL_RELOCK_COUNT:
+                                self._need_anchor = True
+                            self._warn = f"{why}：帧号暂时冻结"
                         self._last_delta = 0
                         self._uncertainty = 0
                         self._reanchored_on_last_tick = False
-                    elif self._held_paused(hud.running, ts):
-                        # 游戏停着不会走帧：不拿条帽闪烁去推帧号，也不因此重锚
+                    elif self._held_paused(hud.running, ts) or flip_blind:
+                        # 游戏停着不会走帧 / 刚进出子弹时间：不拿条帽闪烁去推帧号，也不因此重锚
+                        if self._lost:
+                            self._accumulate_lost_locked(ts)
                         self._last_update_t = ts
                         self._last_delta = 0
                         self._reanchored_on_last_tick = False
+                    elif self._lost:
+                        self._last_update_t = ts
+                        self._reanchored_on_last_tick = False
+                        self._relock_locked(width, cap_bright, ts)
                     else:
                         self._update_fp24_locked(width, cap_bright, neg_raw, ts)
                         if not self._need_anchor:
                             self._armed = True
 
                 due_events.extend(self._apply_rate_events_locked())
-                eff_warn = self._warn
+                eff_warn = self._unreliable or self._warn
                 if lc.zero_width_warn and not eff_warn:
                     eff_warn = "费用条连续 2s 宽度为 0（疑似遮挡、0%回费或 UI 缩放非 100%）"
 
@@ -1205,7 +1426,9 @@ class CostBarClock:
                 cycle_len=self._current_cycle_len() if self._armed else None,
                 rate_percent=self._rate_percent,
                 bar_width=width if lc.in_battle else None,
+                cap_diff=round(float(cap_diff), 1) if lc.in_battle else None,
                 warn=eff_warn,
+                frame_unreliable=bool(self._unreliable),
                 source="cost_bar",
             )
             self._snapshot = snap
