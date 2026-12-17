@@ -146,6 +146,8 @@ export interface ResourcesStatus {
   path?: string
   has_git?: boolean
   has_git_dir?: boolean
+  /** 资源来自资源包时的说明（做包时间、资源版本）；git 下载的为 null */
+  pack?: { created?: string; resource_version?: string } | null
   last_check?: number | null
   last_head?: string | null
   last_error?: string

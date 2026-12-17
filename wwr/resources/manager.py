@@ -25,6 +25,7 @@ import time
 from typing import Callable
 
 from ..paths import app_root
+from . import pack
 
 logger = logging.getLogger("wwr.resources")
 
@@ -38,6 +39,9 @@ OPERATOR_MAPPING_PATH = os.path.join(GAMEDATA_ROOT, "operator_mapping.json")
 GIT_REPO_PATH = GAME_RESOURCE_ROOT
 GIT_REMOTE = "https://github.com/yuanyan3060/ArknightsGameResource.git"
 UPDATE_STATE_PATH = os.path.join(ROOT, "out", "resource_update_state.json")
+CARD_CACHE_PATH = os.path.join(ROOT, "out", "card_templates_v2.npz")  # 头像识别缓存
+# 克隆时只检出这些目录（根目录的文件总会检出）：程序只读头像和根目录的 levels.json
+SPARSE_DIRS = ("avatar",)
 
 RESOURCE_LOCK = threading.RLock()
 AUTO_INTERVAL_S = 6 * 3600
@@ -272,8 +276,10 @@ class ResourceManager:
         mapping_path: str = OPERATOR_MAPPING_PATH,
         state_path: str = UPDATE_STATE_PATH,
         on_cache_clear: Callable[[], None] | None = None,
+        card_cache_path: str = CARD_CACHE_PATH,
     ) -> None:
         self.repo = repo
+        self.card_cache_path = card_cache_path
         self.remote = remote
         self.gamedata_root = gamedata_root
         self.mapping_path = mapping_path
@@ -585,6 +591,7 @@ class ResourceManager:
             "repo": self.repo,
             "has_git": self.find_git() is not None,
             "has_git_dir": os.path.isdir(os.path.join(self.repo, ".git")),
+            "pack": self._pack_marker(),
             "last_check": state.get("last_check"),
             "last_head": state.get("last_head"),
             "last_error": state.get("last_error", ""),
@@ -592,6 +599,90 @@ class ResourceManager:
             "mirrors": [dict(m) for m in MIRROR_PRESETS],
             "progress": progress,
         }
+
+    def _pack_marker(self) -> dict[str, object] | None:
+        """资源来自资源包时，资源包的说明（做包时间、资源版本）；不是就返回 None。"""
+        try:
+            with open(os.path.join(self.repo, pack.MARKER_NAME), encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def import_pack(
+        self,
+        zip_path: str,
+        on_progress: Callable[[dict[str, object]], None] | None = None,
+    ) -> dict[str, object]:
+        """导入资源包：先检查、解到旁边的临时目录，全部成功才换掉旧资源；失败旧资源原样不动。"""
+        with self._update_active_lock:
+            if self._async_active or self._sync_active:
+                return {"status": "busy", "message": "资源正在更新，等它结束再导入"}
+            self._sync_active = True
+        try:
+            with RESOURCE_LOCK:
+                self._emit_progress(
+                    active=True,
+                    stage="importing",
+                    percent=0,
+                    message="正在检查资源包...",
+                    on_progress=on_progress,
+                )
+
+                def _step(done: int, total: int) -> None:
+                    self._emit_progress(
+                        active=True,
+                        stage="importing",
+                        percent=int(done * 95 / max(1, total)),
+                        message=f"正在解开资源包（{done}/{total}）...",
+                        on_progress=on_progress,
+                    )
+
+                staging = f"{self.repo}.importing"
+                os.makedirs(os.path.dirname(self.repo), exist_ok=True)
+                try:
+                    unpacked = pack.unpack(zip_path, staging, on_step=_step)
+                    self._swap_in(staging)
+                    for name, data in unpacked.gamedata.items():
+                        atomic_write_bytes(os.path.join(self.gamedata_root, name), data)
+                    if unpacked.cache is not None:
+                        atomic_write_bytes(self.card_cache_path, unpacked.cache)
+                    count = self._refresh_mapping()
+                except (pack.ResourcePackError, RuntimeError, OSError) as exc:
+                    self._drop_partial_clone(staging)
+                    self._save_state(last_error=str(exc))
+                    msg = f"导入失败：{exc}"
+                    logger.warning(msg)
+                    self._emit_progress(
+                        active=False,
+                        stage="error",
+                        percent=None,
+                        message=msg,
+                        on_progress=on_progress,
+                    )
+                    return {"status": "error", "message": msg}
+                self._clear_caches()
+                version = str(unpacked.marker.get("resource_version") or "")
+                self._save_state(last_check=time.time(), last_head=version, last_error="")
+                msg = f"资源包已导入：头像 {unpacked.avatar_count} 个，角色映射 {count} 条"
+                logger.info("%s（做包时间 %s）", msg, unpacked.marker.get("created"))
+                self._emit_progress(
+                    active=False,
+                    stage="done",
+                    percent=100,
+                    message=msg,
+                    on_progress=on_progress,
+                )
+                return {
+                    "status": "imported",
+                    "new": version,
+                    "count": count,
+                    "created": str(unpacked.marker.get("created") or ""),
+                    "message": msg,
+                }
+        finally:
+            with self._update_active_lock:
+                self._sync_active = False
 
     def _remove_tree(self, path: str, what: str) -> bool:
         """删掉整个目录，返回删干净没有；删不掉只记一笔，不影响正在用的资源。"""
@@ -668,6 +759,10 @@ class ResourceManager:
             "--depth",
             "1",
             "--single-branch",
+            # 只下程序用到的：文件内容按需取（干员表用 git show 时再取），
+            # 只检出根目录文件和 SPARSE_DIRS（用户 2026-12-17 定）
+            "--filter=blob:none",
+            "--sparse",
             "--progress",
             remote_url,
             partial,
@@ -679,6 +774,27 @@ class ResourceManager:
             self._drop_partial_clone(partial)
             err = (stderr_text or stdout_text or "").strip()
             raise RuntimeError(f"git clone 失败: {err}")
+        self._emit_progress(
+            active=True,
+            stage="cloning",
+            percent=None,
+            message="正在下载头像...",
+            on_progress=on_progress,
+        )
+        rc, stdout_text, stderr_text = self._run_git_streaming(
+            "-C",
+            partial,
+            "sparse-checkout",
+            "set",
+            *SPARSE_DIRS,
+            cwd_repo=False,
+            timeout=GIT_TIMEOUT_S * 2,
+            on_progress=on_progress,
+        )
+        if rc != 0:
+            self._drop_partial_clone(partial)
+            err = (stderr_text or stdout_text or "").strip()
+            raise RuntimeError(f"下载头像失败: {err}")
         if not os.path.isfile(os.path.join(partial, "levels.json")):
             self._drop_partial_clone(partial)
             raise RuntimeError("下载下来的资源不完整（缺 levels.json），继续用原来的")
@@ -811,6 +927,20 @@ class ResourceManager:
                             "mirror": effective_mirror,
                             "message": "距离上次检查未满 6 小时",
                         }
+                    # 资源是随包带的 / 从资源包导入的，或者没装 Git：启动时不自动查，
+                    # 要更新就手动点「检查更新」或导入新的资源包（用户 2026-12-17 定）
+                    if self.is_present() and not os.path.isdir(os.path.join(self.repo, ".git")):
+                        return {
+                            "status": "skipped",
+                            "mirror": effective_mirror,
+                            "message": "资源来自资源包，不自动检查更新",
+                        }
+                    if self.is_present() and self.find_git() is None:
+                        return {
+                            "status": "skipped",
+                            "mirror": effective_mirror,
+                            "message": "没装 Git，不自动检查更新",
+                        }
 
                 remote_url = self.build_remote_url(effective_mirror, remote=self.remote)
                 self._emit_progress(
@@ -825,7 +955,7 @@ class ResourceManager:
                     self.git_exe = self.find_git()
                     if self.git_exe is None:
                         raise RuntimeError(
-                            "找不到 git.exe，请安装 Git for Windows 或将 git 加入 PATH"
+                            "找不到 git.exe：请安装 Git for Windows，或用「导入资源包」更新"
                         )
 
                     cloned = False

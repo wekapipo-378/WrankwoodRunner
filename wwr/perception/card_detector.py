@@ -22,9 +22,10 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ..paths import app_root, bundle_root
+from ..paths import bundle_root
 from ..resources.manager import (
     AVATAR_ROOT,
+    CARD_CACHE_PATH,
     OPERATOR_MAPPING_PATH,
     RESOURCE_LOCK,
     clean_name,
@@ -78,7 +79,7 @@ _flag_template_cache: np.ndarray | None = None
 
 
 def default_cache_path() -> str:
-    return os.path.join(app_root(), "out", "card_templates_v2.npz")
+    return CARD_CACHE_PATH
 
 
 def _get_flag_template(template_path: str = FLAG_TEMPLATE_PATH) -> np.ndarray | None:

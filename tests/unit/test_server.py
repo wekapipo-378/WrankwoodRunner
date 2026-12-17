@@ -305,6 +305,11 @@ class FakeRuntime:
             "message": "资源已是最新",
         }
 
+    def import_resource_pack(self, zip_path: str) -> dict[str, Any]:
+        with open(zip_path, "rb") as fh:
+            self.imported_pack_bytes = fh.read()
+        return {"status": "imported", "message": "资源包已导入"}
+
     def run_selftest(self) -> dict[str, Any]:
         return {
             "ok": True,
@@ -698,6 +703,29 @@ def test_recording_start_stop_and_conflict_while_running(tmp_path: Path) -> None
         detail = r.json()["detail"]
         assert "运行中" in detail["message"]
         assert rt.recording is False
+
+
+def test_import_resource_pack_saves_body_and_cleans_up(tmp_path: Path) -> None:
+    rt = FakeRuntime(tmp_path)
+    app = create_app(runtime=rt, static_dir=str(tmp_path / "no_dist"))
+    upload_dir = Path(app_root()) / "out" / "uploads"
+    before = set(upload_dir.glob("*_resource_pack.zip")) if upload_dir.exists() else set()
+    payload = b"PK" + b"x" * 300_000
+
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/resources/import-pack",
+            content=payload,
+            headers={"Content-Type": "application/zip"},
+        )
+        assert r.status_code == 200
+        assert r.json()["status"] == "imported"
+        assert rt.imported_pack_bytes == payload
+
+        r = client.post("/api/resources/import-pack", content=b"")
+        assert r.status_code == 400
+
+    assert set(upload_dir.glob("*_resource_pack.zip")) == before  # 临时文件删掉了
 
 
 def test_resources_update_forwards_mirror_and_async_run_and_legacy_compat(

@@ -622,6 +622,26 @@ def create_app(
         except (TypeError, ValueError):
             return fn(force=req.force)
 
+    @app.post("/api/resources/import-pack")
+    async def import_resource_pack(request: Request) -> dict[str, Any]:
+        """导入资源包：网页把 zip 原样放在请求体里发来，先存到 out/uploads 再导入。"""
+        upload_dir = os.path.join(app_root(), "out", "uploads")
+        os.makedirs(upload_dir, exist_ok=True)
+        tmp_path = os.path.join(upload_dir, f"{uuid.uuid4().hex}_resource_pack.zip")
+        try:
+            with open(tmp_path, "wb") as fh:
+                async for chunk in request.stream():
+                    fh.write(chunk)
+            if os.path.getsize(tmp_path) == 0:
+                raise _bad_request("没收到资源包文件")
+            return await anyio.to_thread.run_sync(runtime.import_resource_pack, tmp_path)
+        finally:
+            try:
+                if os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+            except OSError:
+                logger.debug("Failed to remove temp upload %s", tmp_path, exc_info=True)
+
     @app.get("/api/selftest")
     def selftest() -> dict[str, Any]:
         return runtime.run_selftest()

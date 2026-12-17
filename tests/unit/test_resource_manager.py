@@ -30,6 +30,8 @@ def _manager(
     mgr = ResourceManager(repo=str(repo))
 
     def fake_git(*args: str, **_k: Any) -> tuple[int, str, str]:
+        if "sparse-checkout" in args:  # 克隆完再检出头像目录：假 git 什么也不做
+            return 0, "", ""
         target = Path(args[-1])
         assert target != repo  # 绝不能直接往正式目录里下
         assert (repo / "levels.json").read_text(encoding="utf-8") == "old"  # 下载时旧的还能用

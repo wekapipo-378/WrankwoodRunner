@@ -60,6 +60,14 @@ const resourcesPresent = computed(() => {
 
 const isUpdating = computed(() => starting.value || resourceProgress.value.active)
 
+const packFileInput = ref<HTMLInputElement | null>(null)
+
+// 资源来自资源包时显示做包日期
+const packCreated = computed(() => {
+  const created = runtime.resources?.pack?.created
+  return typeof created === 'string' && created ? created.slice(0, 10) : ''
+})
+
 const determinatePercent = computed<number | null>(() => {
   const p = resourceProgress.value.percent
   if (typeof p !== 'number' || Number.isNaN(p)) return null
@@ -202,6 +210,41 @@ async function onUpdateResources(): Promise<void> {
   }
 }
 
+function onPickResourcePack(): void {
+  if (isUpdating.value) return
+  packFileInput.value?.click()
+}
+
+async function onResourcePackChosen(ev: Event): Promise<void> {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  starting.value = true
+  localMessage.value = ''
+  localError.value = false
+  setResourceProgress({ active: true, stage: 'importing', percent: null, message: '正在上传资源包...' })
+  try {
+    const res = await api.importResourcePack(file)
+    const isErr = res.status !== 'imported'
+    const msg = typeof res.message === 'string' && res.message ? res.message : isErr ? '导入失败' : '资源包已导入'
+    localMessage.value = msg
+    localError.value = isErr
+    setResourceProgress({ active: false, stage: isErr ? 'error' : 'done', percent: null, message: msg })
+    pushToast(isErr ? 'error' : 'success', msg)
+    await refreshFullState(true)
+    await runSelftest(false)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '导入失败'
+    localMessage.value = msg
+    localError.value = true
+    setResourceProgress({ active: false, stage: 'error', percent: null, message: msg })
+    pushToast('error', `导入资源包失败: ${msg}`)
+  } finally {
+    starting.value = false
+  }
+}
+
 watch(
   () => runtime.resources?.mirror,
   () => {
@@ -260,17 +303,38 @@ onBeforeUnmount(() => {
               >
                 {{ resourcesPresent ? '已就绪' : '未下载' }}
               </span>
+              <span v-if="packCreated" class="text-[12px] text-[#8ba09b]">
+                资源包 {{ packCreated }}
+              </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            class="btn-soft shrink-0"
-            :disabled="isUpdating"
-            @click="onUpdateResources"
-          >
-            {{ isUpdating ? '同步中...' : resourcesPresent ? '检查更新' : '下载资源' }}
-          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              class="btn-ghost text-[12.5px]"
+              :disabled="isUpdating"
+              title="没装 Git 时，用别人发来的 WWR资源包_日期.zip 更新"
+              @click="onPickResourcePack"
+            >
+              导入资源包
+            </button>
+            <input
+              ref="packFileInput"
+              type="file"
+              accept=".zip"
+              class="hidden"
+              @change="onResourcePackChosen"
+            />
+            <button
+              type="button"
+              class="btn-soft"
+              :disabled="isUpdating"
+              @click="onUpdateResources"
+            >
+              {{ isUpdating ? '同步中...' : resourcesPresent ? '检查更新' : '下载资源' }}
+            </button>
+          </div>
         </div>
 
         <!-- Mirror source selector -->

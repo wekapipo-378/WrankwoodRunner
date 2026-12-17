@@ -262,6 +262,14 @@ export const api = {
     })
   },
 
+  importResourcePack(file: File): Promise<Record<string, unknown>> {
+    return requestJson<Record<string, unknown>>('/api/resources/import-pack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip' },
+      body: file,
+    })
+  },
+
   updateResources(
     payload?: boolean | { force?: boolean; mirror?: string | null; async_run?: boolean },
   ): Promise<Record<string, unknown>> {

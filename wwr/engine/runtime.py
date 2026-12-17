@@ -528,6 +528,21 @@ class WwrRuntime(
         )
         return on_complete(result, emit_done=False)
 
+    def import_resource_pack(self, zip_path: str) -> dict[str, Any]:
+        """导入资源包（网页「导入资源包」）：同步跑完，进度照资源更新那样推给网页。"""
+        if self.is_running:
+            return {"status": "error", "message": "轴正在运行，请先停止后再导入资源包"}
+
+        def on_progress(prog: Any) -> None:
+            if isinstance(prog, dict):
+                self._event_bus.publish("resource_progress", **prog)
+
+        result = dict(self._resource_manager.import_pack(zip_path, on_progress=on_progress))
+        if result.get("status") == "imported":
+            self._on_resource_cache_clear()
+        self._event_bus.publish("resources_updated", **result)
+        return result
+
     def run_selftest(self) -> dict[str, Any]:
         """Run non-destructive environment & asset checks for `--selftest` / UI diagnostics."""
         return run_runtime_selftest(

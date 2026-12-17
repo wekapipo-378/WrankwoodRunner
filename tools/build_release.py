@@ -10,10 +10,13 @@ UTF-8 中文都会让 cmd 拆错行。所以批处理脚本只做纯 ASCII 入�
   - 头像模板缓存已改用 SHA-256 内容指纹校验（wwr/resources/manager.py），
     不再需要旧版的 os.utime 时间戳还原 hack。
 
+默认随包带游戏资源（头像、地图、干员表，只带程序用到的，见 wwr/resources/pack.py），
+没装 Git 的用户解压就能用。
+
 用法：
     python tools/build_release.py
-    python tools/build_release.py --with-resources
-    python tools/build_release.py --build-web --with-resources
+    python tools/build_release.py --build-web
+    python tools/build_release.py --without-resources   # 不带游戏资源
 """
 
 from __future__ import annotations
@@ -23,11 +26,14 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 PY = ROOT / ".venv" / "Scripts" / "python.exe"
 DIST = ROOT / "release"
 BUILD = ROOT / "build"
@@ -143,21 +149,6 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
     return out
 
 
-def copy_card_caches(app: Path) -> None:
-    """随包复制已生成的头像模板缓存（SHA-256 指纹校验，无需修改 mtime）。"""
-    out_dir = ROOT / "out"
-    if not out_dir.exists():
-        return
-    copied = 0
-    for npz in sorted(out_dir.glob("card_templates*.npz")):
-        target = app / "out" / npz.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(npz, target)
-        copied += 1
-    if copied:
-        log(f"  头像缓存已随包（{copied} 个缓存文件，SHA-256 内容指纹校验）")
-
-
 def assemble(out: Path, with_resources: bool, app: Path) -> None:
     log(f"[2/3] 组装到 release/{app.name}")
     src_app = out / "WrankwoodRunner"
@@ -179,12 +170,19 @@ def assemble(out: Path, with_resources: bool, app: Path) -> None:
             log(f"  [跳过] 模板没拷进去（文件被占用）：{exc}")
 
     if with_resources:
-        log("[extra] 打包游戏资源（ArknightsGameResource + gamedata）")
-        for name in ("ArknightsGameResource", "gamedata"):
-            src = ROOT / "out" / name
-            if src.exists():
-                shutil.copytree(src, app / "out" / name, dirs_exist_ok=True)
-        copy_card_caches(app)
+        from wwr.resources import manager, pack
+
+        log("[extra] 随包带游戏资源（只带程序用到的头像、地图、干员表、头像缓存）")
+        src = pack.PackSources(
+            repo=manager.GAME_RESOURCE_ROOT,
+            gamedata_root=manager.GAMEDATA_ROOT,
+            cache_path=manager.CARD_CACHE_PATH,
+        )
+        try:
+            n = pack.copy_into(str(app / "out"), src)
+        except pack.ResourcePackError as exc:
+            raise SystemExit(f"游戏资源没带上：{exc}（先在网页里下载资源，或加 --without-resources）") from exc
+        log(f"  已带 {n} 个资源文件")
 
 
 def make_zip(app: Path) -> Path:
@@ -221,9 +219,9 @@ def selftest(app: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Wrankwood Runner Release 打包工具")
     ap.add_argument(
-        "--with-resources",
+        "--without-resources",
         action="store_true",
-        help="随包附带 out/ArknightsGameResource 与 out/gamedata 游戏资源",
+        help="不随包带游戏资源（默认带头像、地图、干员表）",
     )
     ap.add_argument(
         "--build-web",
@@ -244,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     app = DIST / f"WrankwoodRunner-v{version}"
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = build(stamp, include_web_dist=include_web_dist)
-    assemble(out, args.with_resources, app)
+    assemble(out, not args.without_resources, app)
 
     size_mb = sum(f.stat().st_size for f in app.rglob("*") if f.is_file()) // 1048576
     log("")
