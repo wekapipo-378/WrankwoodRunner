@@ -42,6 +42,9 @@ SPLIT_MAX_GAP_S = 0.1
 AUTO_ARM_FILL_MAX_W = 60
 # 子弹时间里偶尔有 1~3 张画面认成「不是子弹时间」；连续超过这么多张才算真的退出
 BULLET_EXIT_CONFIRM = 3
+# 误认的画面倍速按钮都没认出来（speed_drawn=False，沿用上次的 2X），最长连着 7 张；
+# 真退出第一张就认得出按钮（2026-12-14 实测 137 次）。没认出按钮的张要连着超过这么多张才算退出。
+BULLET_EXIT_UNDRAWN_MAX = 12
 
 
 def effective_speed(speed_m: float, bullet: bool = False) -> float:
@@ -97,6 +100,7 @@ class LogicIconClock:
         self._eff_speed = SPEED_1X
         self._raw_eff_speed = SPEED_1X
         self._non_bullet_run: int | None = None  # 离开子弹时间后连续几张；None = 不在认定中
+        self._exit_drawn = False  # 这几张里有没有认出倍速按钮
 
         self._frames = 0
         self._running_s = 0.0
@@ -361,18 +365,25 @@ class LogicIconClock:
         return snap
 
     # ---- Integration internals ----
-    def _confirmed_speed_locked(self, raw_eff_speed: float, bullet: bool) -> float:
+    def _confirmed_speed_locked(
+        self, raw_eff_speed: float, bullet: bool, speed_drawn: bool = True
+    ) -> float:
         """刚从子弹时间变成别的速度时，先按子弹时间算，少算的记在 ``_held_game_s``。
 
-        连续超过 ``BULLET_EXIT_CONFIRM`` 张才认定退出并把少算的补上；中途又变回子弹时间 = 认错，丢掉。
+        认出过倍速按钮且连续超过 ``BULLET_EXIT_CONFIRM`` 张、或一直没认出按钮但连续超过
+        ``BULLET_EXIT_UNDRAWN_MAX`` 张，才认定退出并把少算的补上；中途又变回子弹时间 = 认错，丢掉。
         """
         if bullet:
             self._non_bullet_run = 0
+            self._exit_drawn = False
             return raw_eff_speed
         if self._non_bullet_run is None:
             return raw_eff_speed
         self._non_bullet_run += 1
-        if self._non_bullet_run <= BULLET_EXIT_CONFIRM:
+        if speed_drawn:
+            self._exit_drawn = True
+        limit = BULLET_EXIT_CONFIRM if self._exit_drawn else BULLET_EXIT_UNDRAWN_MAX
+        if self._non_bullet_run <= limit:
             return SPEED_BULLET
         self._non_bullet_run = None
         return raw_eff_speed
@@ -447,7 +458,9 @@ class LogicIconClock:
             prev_state = self._state
             prev_eff_speed = self._eff_speed
             prev_raw_eff_speed = self._raw_eff_speed
-            cur_eff_speed = self._confirmed_speed_locked(raw_eff_speed, bullet)
+            cur_eff_speed = self._confirmed_speed_locked(
+                raw_eff_speed, bullet, bool(hud.speed_drawn)
+            )
             self._state = state
             self._speed_m = speed_m
             self._bullet = bullet
