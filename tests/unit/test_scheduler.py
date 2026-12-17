@@ -782,6 +782,10 @@ def test_wwr_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
                 ],
             }
         )
+        # 0.2.0 不开放执行条件：带条件的轴拒绝加载
+        with pytest.raises(ValueError, match="不支持执行条件"):
+            rt.import_json_text(raw_json)
+        raw_json = raw_json.replace(', "when": "cost >= 10"', "")
         imp_doc, _ = rt.import_json_text(raw_json)
         assert imp_doc.meta.name == "导入轴"
         assert imp_doc.settings.clock_mode == "hybrid"
@@ -1416,8 +1420,10 @@ def test_deploy_strict_frame_guard_aborts_before_drag_if_frame_passed(
 def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("wwr.engine.runtime.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.runtime_battle_entry.hybrid_sleep", lambda _s: None)
     monkeypatch.setattr("wwr.engine.runtime.app_root", lambda: str(tmp_path))
+    monkeypatch.setattr("wwr.engine.runtime_battle_entry.app_root", lambda: str(tmp_path))
 
     class _StubStageDetector:
         def __init__(self, btn_sequence: list[tuple[float, float] | None]) -> None:
@@ -1427,7 +1433,7 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
 
         def is_start_screen(self, frame_bgr: np.ndarray) -> bool:
             self.is_start_called += 1
-            return False  # Always False: OCR fallback in find_start_button must STILL run!
+            return False  # Always False: find_start_button must STILL run (template only in 0.2.0)
 
         def find_start_button(
             self,
@@ -1480,7 +1486,7 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     try:
         assert rt1._enter_battle_from_squad(sched1, prim1) is False
         assert inp1.mouse_clicks == []
-        assert det_menu.find_calls == [True]
+        assert det_menu.find_calls == [False]  # 0.2.0 不读字：不走 OCR 兜底
         assert det_menu.is_start_called == 0
         assert rt1.state_store.snapshot().phase == "进图失败"
         assert "开始行动" in rt1.state_store.snapshot().error
@@ -1492,8 +1498,8 @@ def test_enter_battle_from_squad_aborts_on_main_menu_focus_fail_and_timeout(
     rt2, sched2, prim2, inp2 = _build_rt(det_focus)
     try:
         rt2.clock_pump._hwnd = 12345
-        monkeypatch.setattr("wwr.engine.runtime.is_foreground", lambda _h: False)
-        monkeypatch.setattr("wwr.engine.runtime.focus_window", lambda _h: False)
+        monkeypatch.setattr("wwr.engine.runtime_battle_entry.is_foreground", lambda _h: False)
+        monkeypatch.setattr("wwr.engine.runtime_battle_entry.focus_window", lambda _h: False)
         assert rt2._enter_battle_from_squad(sched2, prim2) is False
         assert inp2.mouse_clicks == []
         assert "前台" in rt2.state_store.snapshot().error
@@ -2011,7 +2017,7 @@ def test_prepare_round_builds_everything_new_in_order(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """连准备两局：全部新建，上一把的回费回调不再被叫到；顺序是换时钟 → 预加载 → 挂开局抢暂停 → 记录。"""
-    import wwr.engine.runtime as rt_mod
+    import wwr.engine.runtime_rounds as rt_mod
     from wwr.io import RunRecorder
 
     made = iter(range(10))

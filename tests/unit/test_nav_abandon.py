@@ -10,15 +10,15 @@ from typing import Any
 import pytest
 
 from wwr.domain.axis import AxisAction, AxisDocument, AxisSettings
-from wwr.engine.nav_config import NavConfigError, read_nav_config
-from wwr.engine.nav_loop import (
+from wwr.nav.nav_config import NavConfigError, read_nav_config
+from wwr.nav.nav_loop import (
     GEAR_POINT,
     QUIT_CONFIRM_POINT,
     RoundWatcher,
     abandon_battle,
     judge_round,
 )
-from wwr.engine.nav_policy import RoundTracker
+from wwr.nav.nav_policy import RoundTracker
 from wwr.perception.nav_detector import NavPage
 
 # ---- 配置：leak_limit 默认 1 ----

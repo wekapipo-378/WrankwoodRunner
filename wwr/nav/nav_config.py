@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .nav_policy import REF_H, REF_W, Target, TargetError, missing_glyph_text, resolve_target
+from .nav_policy import REF_H, REF_W, Target, TargetError, resolve_target
 
 
 class NavConfigError(Exception):
@@ -84,9 +84,7 @@ def check_auto_restart(
         target = resolve_target(load_levels(Path(levels_path)), stage_code)
     except TargetError as exc:
         raise NavConfigError(str(exc)) from exc
-    missing = missing_glyph_text(make_detector(), target.code)
-    if missing is not None:
-        raise NavConfigError(f"{target.code} 还缺字模，认不全：{missing}")
+    # 认关卡改用读字（用户 2026-12-16 定），不再因为缺字模拒绝启动
     w, h = client_size()
     if (w, h) != (REF_W, REF_H):
         raise NavConfigError(f"游戏画面是 {w}x{h}，不是 {REF_W}x{REF_H}")

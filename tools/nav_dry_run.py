@@ -27,9 +27,9 @@ if str(ROOT) not in sys.path[:1]:
 
 from tools.nav_look import BLOCKER_TEXT, HUD_TEXT, KIND_TEXT  # noqa: E402
 from tools.nav_snap import SnapError, save_png, shot_name  # noqa: E402
-from wwr.engine.nav_config import load_levels  # noqa: E402
-from wwr.engine.nav_loop import capture_problem  # noqa: E402
-from wwr.engine.nav_policy import (  # noqa: E402
+from wwr.nav.nav_config import load_levels  # noqa: E402
+from wwr.nav.nav_loop import capture_problem  # noqa: E402
+from wwr.nav.nav_policy import (  # noqa: E402
     Confirmer,
     Decision,
     RoundTracker,
@@ -123,8 +123,7 @@ class DryRun:
         page = self.detector.detect(bgr, ocr=self.ocr)
         self._round.feed(page, t)
         self._watch_hud(page, bgr)
-        outcome = self._round.outcome()
-        decision = decide(page, self.target, outcome)
+        decision = decide(page, self.target)
         self._watch_unknown(page, t)
         done = self._confirmer.feed(page.kind, decision, t)
         if done is None:
@@ -155,7 +154,7 @@ class DryRun:
                 "point": done.point,
                 "reasons": done.reasons,
                 "nodes": [(n.code, n.x, n.y, n.glyph_score) for n in page.nodes],
-                "outcome": outcome if page.kind == "settle" else None,
+                "outcome": self._round.outcome() if page.kind == "settle" else None,
                 "scores": page.scores,
                 "shot": shot,
                 **(extra or {}),

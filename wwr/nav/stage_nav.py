@@ -240,7 +240,7 @@ class LeaveBattle(_ClickFlow):
                 self._in_round = True
                 self._event("in_round", {})
             return None
-        got = self._confirm(page, decide(page, self.target, self._round.outcome()), t)
+        got = self._confirm(page, decide(page, self.target), t)
         return self._act(page, got, t) if isinstance(got, Decision) else got
 
     def _act(self, page: NavPage, done: Decision, t: float) -> NavResult | None:
@@ -254,7 +254,10 @@ class LeaveBattle(_ClickFlow):
         if page.kind in ("detail", "squad"):
             return self._fail("unexpected_page", f"没想到会到这个画面：{page.kind}，已停止")
         if done.verdict == "done":
-            return NavResult(True, "success", "成功：没扣血打赢，停在结算页")
+            return NavResult(True, "success", "成功：三星，停在结算页")
+        if done.verdict == "wait":  # 结算页星星还没读准
+            self._steady = None
+            return None
         if done.verdict != "click" or done.point is None:
             return self._fail("refused", "；".join(done.reasons))
         return self._click_when_steady(page, done, t)

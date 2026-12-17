@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import wwr.engine.runtime as runtime_mod
+import wwr.engine.runtime_overlay as overlay_mod
 from wwr.engine.runtime import WwrRuntime
 from wwr.ui.frame_overlay import (
     CORNERS,
@@ -118,7 +118,7 @@ def test_runtime_builds_it_once_even_when_turned_off(
         built.append(_FakeOverlay())
         return built[-1]
 
-    monkeypatch.setattr(runtime_mod, "FrameOverlay", build)
+    monkeypatch.setattr(overlay_mod, "FrameOverlay", build)
     rt = object.__new__(WwrRuntime)
     rt._overlay = None
     rt._overlay_cfg = FrameOverlayConfig(enabled=False)

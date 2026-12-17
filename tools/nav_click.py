@@ -29,14 +29,14 @@ if str(ROOT) not in sys.path[:1]:
 from tools.nav_dry_run import RUNS_DIR, STOP_HOTKEY, load_levels  # noqa: E402
 from tools.nav_look import HUD_TEXT  # noqa: E402
 from tools.nav_snap import SnapError, save_png, shot_name  # noqa: E402
-from wwr.engine.nav_hands import WinHands  # noqa: E402
-from wwr.engine.nav_loop import capture_problem  # noqa: E402
-from wwr.engine.nav_policy import (  # noqa: E402
+from wwr.nav.nav_hands import WinHands  # noqa: E402
+from wwr.nav.nav_loop import capture_problem  # noqa: E402
+from wwr.nav.nav_policy import (  # noqa: E402
     TargetError,
     missing_glyph_text,
     resolve_target,
 )
-from wwr.engine.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle  # noqa: E402
+from wwr.nav.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle  # noqa: E402
 from wwr.perception import OcrService  # noqa: E402
 from wwr.perception.nav_detector import NavDetector, OcrLines, ocr_lines  # noqa: E402
 from wwr.platform import (  # noqa: E402

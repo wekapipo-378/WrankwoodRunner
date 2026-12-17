@@ -22,8 +22,8 @@ from pydantic import BaseModel, Field
 
 import wwr
 from wwr.domain.axis import AxisDocument, ClockMode
-from wwr.engine.nav_config import NavConfigError
 from wwr.io import AxisFormatError, build_ai_conversion_prompt, parse_axis_json
+from wwr.nav.nav_config import NavConfigError
 from wwr.paths import app_root, bundle_root
 from wwr.platform.input_win32 import is_admin
 from wwr.server.ws_hub import WsHub

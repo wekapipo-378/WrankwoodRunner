@@ -10,14 +10,14 @@ import pytest
 
 from wwr.domain.axis import AxisDocument, AxisMeta
 from wwr.engine import WwrRuntime
-from wwr.engine.nav_config import (
+from wwr.nav.nav_config import (
     NavConfig,
     NavConfigError,
     check_auto_restart,
     load_levels,
     read_nav_config,
 )
-from wwr.engine.nav_policy import Target, TargetError
+from wwr.nav.nav_policy import Target, TargetError
 
 LEVELS = [
     {"code": "1-7", "stageId": "main_01-07", "name": "暴君"},
@@ -109,9 +109,10 @@ def test_not_main_rejected(tmp_path: Path) -> None:
         _check(tmp_path, stage_code="TR-1")
 
 
-def test_missing_glyph_rejected(tmp_path: Path) -> None:
-    with pytest.raises(NavConfigError, match="字模"):
-        _check(tmp_path, make_detector=lambda: FakeDetector({"map": ["7"]}))
+def test_missing_glyph_no_longer_rejected(tmp_path: Path) -> None:
+    """认关卡改用读字（用户 2026-12-16 定）：缺字模不再拒绝启动。"""
+    target = _check(tmp_path, make_detector=lambda: FakeDetector({"map": ["7"]}))
+    assert target.code == "1-7"
 
 
 def test_wrong_resolution_rejected(tmp_path: Path) -> None:
@@ -173,7 +174,7 @@ def test_max_failures_defaults_to_zero_and_parses() -> None:
     import pathlib
     import tempfile
 
-    from wwr.engine.nav_config import parse_nav_config, write_nav_config
+    from wwr.nav.nav_config import parse_nav_config, write_nav_config
 
     cfg = parse_nav_config({"auto_restart": True})
     assert cfg.max_failures == 0

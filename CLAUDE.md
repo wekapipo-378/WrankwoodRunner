@@ -47,6 +47,7 @@
 | `wwr/perception/` | 识别：战斗 HUD、卡牌、编队页、地图投影、菜单画面 `nav_detector.py` |
 | `wwr/clock/` | 帧时钟（费用条 / 暂停键 / 混合）、开局抢暂停 `entry_pause.py`、回费模型 `cost_model.py` |
 | `wwr/engine/` | `runtime.py` 总管、`scheduler.py` 按轴执行、`primitives.py` 暂停 / 过帧 / 部署 / 技能 / 撤退、`verifier.py` 判成败 |
+| `wwr/nav/` | 自动重开：`nav_loop.py` 循环外壳、`stage_nav.py` 点击流程（离开战斗、进关、开打）、`nav_flow.py` 进关节点表、`nav_policy.py` 看到什么画面点哪、`nav_config.py` 读配置、`nav_hands.py` 真鼠标 |
 | `wwr/server/`、`web/` | 后端接口、前端网页 |
 | `tools/nav_*.py` | 自动重开的截图、看画面、裁模板、空跑工具；`nav_click.py` 会真点游戏 |
 | `tests/` | pytest |

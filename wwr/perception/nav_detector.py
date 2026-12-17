@@ -1,16 +1,21 @@
 """自动重开关卡的只读画面识别：认出当前是哪个画面、上面写了什么。
 
 纯函数式，不点游戏、不依赖 Win32。画面统一到 1920x1080 后识别；拿不准一律「未知」。
-代号靠逐字比对（Windows OCR 读不出代号字体），关卡名靠 OCR，按钮靠小模板。
+认关卡靠读字（用户 2026-12-16 定，照 MAA）：地图缩到 1280x720 整屏读字，找和目标代号 / 关卡名
+完全一样的那段字；详情页只读代号那一小块。没给读字时退回逐字比对（字模），只给工具用。按钮靠小模板。
+按流程找关卡时（``find_stage``）认不出的画面也整屏读字，不管有没有 EPISODE（用户 2026-12-16 定，
+照 ArknightsAutoOperator）。
 模板由 ``tools/nav_build_templates.py`` 从用户自己的截图裁出。
 """
 
 from __future__ import annotations
 
 import os
+import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import cv2
 import numpy as np
@@ -31,11 +36,47 @@ GlyphSet = Literal["map", "detail"]
 HudRead = Literal["clean", "leak"]  # 战斗中：没扣血 / 扣过血
 Box = tuple[int, int, int, int]
 OcrLines = Callable[[np.ndarray], list[str]]
+OcrBoxes = Callable[[np.ndarray], list[dict[str, Any]]]  # 整张图找字 + 认字：[{text, score, x, y, w, h}]
+OcrLine = Callable[[np.ndarray], str]  # 位置已知：只认字，不找字
 
 
 def ocr_lines(service: OcrService) -> OcrLines:
     """把 WWR 的文字识别包成详情页读关卡名要的样子：小图进，文字行出。"""
     return lambda img: [str(line.get("text") or "") for line in service.ocr_text_boxes(img)]
+
+
+@dataclass(frozen=True)
+class StageOcr:
+    """认关卡用的读字（用户 2026-12-16 定，照 MAA）：只在地图页、详情页调用。"""
+
+    boxes: OcrBoxes  # 地图：整屏找字
+    line: OcrLine  # 详情页：代号位置已知，只认字（约 11 毫秒）
+
+
+def stage_ocr(service: OcrService) -> StageOcr:
+    return StageOcr(
+        boxes=lambda img: service.ocr_text_boxes(img, timeout=OCR_TIMEOUT_S),
+        line=service.read_line,
+    )
+
+
+_DASHES = "－—–‐‑−─"
+CODE_RE = re.compile(r"^[A-Z0-9]{1,6}-[0-9]{1,3}$")
+_CODE_PREFIX_RE = re.compile(r"^[A-Z0-9]{1,6}-[0-9]{1,3}")
+
+
+def clean_text(text: str) -> str:
+    """读字结果统一写法：全角转半角、各种横线算「-」、去空格、字母大写。"""
+    t = unicodedata.normalize("NFKC", text or "")
+    for ch in _DASHES:
+        t = t.replace(ch, "-")
+    return "".join(t.split()).upper()
+
+
+def code_prefix(text: str) -> str:
+    """详情页代号右边紧挨着图标，常被读成多一个字（如「1-7欣」）：只取开头像代号的那段。"""
+    m = _CODE_PREFIX_RE.match(clean_text(text))
+    return m.group(0) if m else ""
 
 REF_W, REF_H = 1920, 1080
 ASPECT_TOLERANCE = 0.012
@@ -120,6 +161,20 @@ HEADER_WHITE = 200
 DETAIL_NAME_Y = (165, 225)
 DETAIL_NAME_W = 260
 
+# 地图整屏读字：照 MAA 缩到 1280x720 再读（实测约 0.37 秒，1920x1080 要 0.62 秒）
+OCR_MAP_SIZE = (1280, 720)
+OCR_TIMEOUT_S = 3.0
+# 认不出的画面读到这些字 = 盖着快捷菜单（里面有公开招募、寻访），不在上面点关卡
+MENU_WORDS = ("首页", "基建", "公开招募", "寻访", "采购中心")
+
+# 结算页三颗星（判输赢看星星，用户 2026-12-16 定）：亮的是青色。旧录像 R5 三星每颗 0.42~0.49，
+# V1 一、二星亮的 0.39~0.45、没亮的 0；淡出时掉到 0.1 左右，算读不准
+STAR_ROW = (430, 530)  # y
+STAR_XS = (100, 220, 340)  # 每颗星左边，宽 100
+STAR_W = 100
+STAR_LIT_MIN = 0.25
+STAR_DARK_MAX = 0.05
+
 GLYPH_H = 40
 GLYPH_CANVAS = 56
 GLYPH_MIN = 0.90
@@ -155,6 +210,7 @@ class NavPage:
     blocker: Blocker | None = None  # 因为盖着什么才算「未知」
     hud: HudRead | None = None  # 战斗画面看得清时才有；战斗中 kind 是「未知」
     leak: int | None = None  # 扣过血时读出的一共扣了几点血；读不出是 None
+    stars: int | None = None  # 结算页亮了几颗星；读不准（淡入淡出）是 None
     scores: dict[str, float] = field(default_factory=dict)
 
 
@@ -435,8 +491,18 @@ class NavDetector:
             area, tpl = edges(area), edges(tpl)
         return _match_max(area, tpl)
 
-    def detect(self, bgr: np.ndarray, *, ocr: OcrLines | None = None) -> NavPage:
-        """``ocr`` 只在详情页读关卡名时用：传入 BGR 小图，返回文字行。"""
+    def detect(
+        self,
+        bgr: np.ndarray,
+        *,
+        ocr: OcrLines | None = None,
+        stage_ocr: StageOcr | None = None,
+        find_stage: bool = False,
+    ) -> NavPage:
+        """``ocr`` 只在详情页读关卡名时用（工具看）；``stage_ocr`` 认关卡用，只在地图页、详情页调用。
+
+        ``find_stage``：流程正在找关卡，认不出、也不是战斗画面时整屏读字，读到的字放进 ``nodes``。
+        """
         frame = normalize_frame(bgr)
         if frame is None:
             return NavPage("unsupported")
@@ -460,6 +526,8 @@ class NavDetector:
         if not hits:
             hud = read_hud(scores)
             leak = self.read_leak(frame) if hud == "leak" else None
+            if hud is None and find_stage and stage_ocr is not None:
+                return read_unknown(frame, stage_ocr, scores)
             return NavPage("unknown", hud=hud, leak=leak, scores=scores)
         if len(hits) != 1:  # 同时像两个
             return NavPage("unknown", scores=scores)
@@ -467,19 +535,22 @@ class NavDetector:
         kind = hits[0]
         blocker = find_blocker(kind, frame, gray, scores)
         if blocker is not None:
-            return NavPage("unknown", blocker=blocker, scores=scores)
+            stars = read_stars(frame) if blocker == "save_proxy" else None  # 弹窗不挡星星
+            return NavPage("unknown", blocker=blocker, stars=stars, scores=scores)
         if kind == "map":
-            nodes = self.find_nodes(gray)
+            nodes = self.find_nodes(gray) if stage_ocr is None else find_nodes_ocr(frame, stage_ocr)
             if not nodes:
                 return NavPage("unknown", scores=scores)
             return NavPage("map", nodes=nodes, scores=scores)
         if kind == "detail":
             # 只给工具看：详情页不核对（用户 2026-12-05 定），读不出来也算认出详情页
-            detail = self._read_detail(frame, gray, scores, ocr)
+            detail = self._read_detail(frame, gray, scores, ocr, stage_ocr)
             return NavPage("detail", detail=detail, scores=scores)
         if kind == "squad":
             mode = self._squad_mode(frame, scores)
             return NavPage("squad", squad_mode=mode, scores=scores)
+        if kind == "settle":
+            return NavPage("settle", stars=read_stars(frame), scores=scores)
         return NavPage(kind, scores=scores)
 
     def find_nodes(self, gray: np.ndarray) -> tuple[MapNode, ...]:
@@ -516,6 +587,7 @@ class NavDetector:
         gray: np.ndarray,
         scores: dict[str, float],
         ocr: OcrLines | None,
+        stage_ocr: StageOcr | None = None,
     ) -> DetailInfo | None:
         sx0, sy0, _sx1, _sy1 = DETAIL_LABEL_SEARCH
         res = cv2.matchTemplate(
@@ -529,14 +601,19 @@ class NavDetector:
         code_x = label_x + self._op_detail.shape[1]
 
         code, worst = "", 0.0
-        glyphs = split_code(
-            gray[DETAIL_CODE_Y[0] : DETAIL_CODE_Y[1], code_x : code_x + DETAIL_CODE_W],
-            dark_text=False,
-            glyph_h=DETAIL_GLYPH_H,
-            header=True,
-        )
-        if glyphs is not None:
-            code, worst = self._read_glyphs(glyphs, "detail")
+        if stage_ocr is not None:
+            strip = frame[DETAIL_CODE_Y[0] : DETAIL_CODE_Y[1], code_x : code_x + DETAIL_CODE_W]
+            code = code_prefix(stage_ocr.line(np.ascontiguousarray(strip)))
+            worst = 1.0 if code else 0.0
+        else:
+            glyphs = split_code(
+                gray[DETAIL_CODE_Y[0] : DETAIL_CODE_Y[1], code_x : code_x + DETAIL_CODE_W],
+                dark_text=False,
+                glyph_h=DETAIL_GLYPH_H,
+                header=True,
+            )
+            if glyphs is not None:
+                code, worst = self._read_glyphs(glyphs, "detail")
 
         start, raid = scores["btn_start"], scores["btn_raid_start"]
         normal_btn = scores["btn_normal_difficulty"]
@@ -574,6 +651,47 @@ class NavDetector:
         if is_blue != (mode == "practice"):  # 图案和颜色对不上
             return None
         return mode
+
+
+def find_nodes_ocr(frame: np.ndarray, stage_ocr: StageOcr) -> tuple[MapNode, ...]:
+    """地图整屏读字（缩到 1280x720）：每段字算一个候选，位置换回 1920x1080。
+
+    不管关卡框长什么样都读得到；是不是目标关由 ``nav_policy`` 按「代号或关卡名完全一样」判断。
+    """
+    small = cv2.resize(frame, OCR_MAP_SIZE, interpolation=cv2.INTER_AREA)
+    sx, sy = REF_W / OCR_MAP_SIZE[0], REF_H / OCR_MAP_SIZE[1]
+    nodes: list[MapNode] = []
+    for box in stage_ocr.boxes(small):
+        text = clean_text(str(box.get("text") or ""))
+        if not text:
+            continue
+        cx = int(round((float(box["x"]) + float(box["w"]) / 2) * sx))
+        cy = int(round((float(box["y"]) + float(box["h"]) / 2) * sy))
+        score = round(float(box.get("score", 0.0)), 3)
+        nodes.append(MapNode(text, cx, cy, score, score))
+    return tuple(sorted(nodes, key=lambda n: (n.x, n.y)))
+
+
+def read_stars(frame: np.ndarray) -> int | None:
+    """结算页亮了几颗星；有一颗半亮不亮（动画、淡出）就是 None。"""
+    hsv = cv2.cvtColor(frame[STAR_ROW[0] : STAR_ROW[1]], cv2.COLOR_BGR2HSV)
+    cyan = cv2.inRange(hsv, (80, 100, 150), (100, 255, 255)) > 0
+    lit = 0
+    for x in STAR_XS:
+        ratio = float(cyan[:, x : x + STAR_W].mean())
+        if ratio >= STAR_LIT_MIN:
+            lit += 1
+        elif ratio > STAR_DARK_MAX:
+            return None
+    return lit
+
+
+def read_unknown(frame: np.ndarray, stage_ocr: StageOcr, scores: dict[str, float]) -> NavPage:
+    """认不出的画面整屏读字：盖着快捷菜单就不给字，免得在菜单上点。"""
+    nodes = find_nodes_ocr(frame, stage_ocr)
+    if any(word in node.code for node in nodes for word in MENU_WORDS):
+        return NavPage("unknown", blocker="quick_menu", scores=scores)
+    return NavPage("unknown", nodes=nodes, scores=scores)
 
 
 def read_hud(scores: dict[str, float]) -> HudRead | None:

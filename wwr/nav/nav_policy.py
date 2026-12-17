@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from wwr.perception.nav_detector import HudRead, NavDetector, NavPage
+from wwr.perception.nav_detector import CODE_RE, HudRead, NavDetector, NavPage, clean_text
 
 Verdict = Literal["click", "wait", "stop", "done"]
 Outcome = Literal["success", "failed", "unreadable"]
@@ -19,7 +19,6 @@ Box = tuple[int, int, int, int]
 
 REF_W, REF_H = 1920, 1080
 CONFIRM_GAP_S = 0.25  # 两次识别至少隔这么久才算「连续两次」
-HUD_FRESH_S = 3.0  # 结算前这么久之内看清过战斗画面才算数；打赢的录像都在 2 秒内
 CONFIRM_MOVE_PX = 4  # 两次落点相差超过这么多就不算一致
 
 BLANK_POINT: Point = (1702, 68)  # 失败页、结算页的右上空白
@@ -104,34 +103,48 @@ def _click(page_kind: str, action: str, point: Point, *reasons: str) -> Decision
     return Decision("click", action, point, reasons)
 
 
-def decide(page: NavPage, target: Target, outcome: Outcome = "unreadable") -> Decision:
-    """只看这一帧的判断（``outcome`` 是这一把的结果，只在结算页用）；还要经过 ``Confirmer`` 连续两次一致才算数。"""
+def decide(page: NavPage, target: Target) -> Decision:
+    """只看这一帧的判断。"""
     if page.kind == "unsupported":
         return _wait("画面不是 16:9")
     if page.kind == "failed":
         return _click("failed", "失败页点空白", BLANK_POINT, "认出任务失败页")
     if page.kind == "settle":
-        if outcome == "success":
-            return Decision("done", "", None, ("没扣血打赢，停在结算页",))
-        if outcome == "failed":
-            return _click("settle", "结算页点空白", BLANK_POINT, "任务失败，继续下一把")
-        return _stop("任务结果读不准（没看清战斗结尾的血量）")
+        # 判输赢看星星（用户 2026-12-16 定，照 ArknightsAutoOperator）
+        if page.stars is None:
+            return _wait("结算页星星还没读准")
+        if page.stars == 3:
+            return Decision("done", "", None, ("三星，停在结算页",))
+        return _click("settle", "结算页点空白", BLANK_POINT, f"{page.stars} 星，继续下一把")
     if page.kind == "map":
-        hits = [n for n in page.nodes if n.code == target.code]
-        if len(hits) == 1:
-            return _click("map", "点目标关", (hits[0].x, hits[0].y), f"地图上恰好一个 {target.code}")
-        seen = "、".join(n.code for n in page.nodes) or "无"
-        why = "找不到" if not hits else f"不唯一（{len(hits)} 个）"
-        return _stop(f"地图上目标 {target.code} {why}，认出的有：{seen}")
+        return _find_stage(page, target, on_map=True)
+    if page.kind == "unknown" and page.nodes:
+        # 按流程找关卡：认不出的画面也读字（用户 2026-12-16 定），地图禁区照样套
+        return _find_stage(page, target, on_map=False)
     if page.kind == "detail":
-        # 用户 2026-12-05 定：详情页不核对，认出就点演习
-        return _click("detail", "点演习", PRACTICE_POINT, "认出详情页（不核对）")
+        # 用户 2026-12-16 定：照 MAA 读字核对详情页代号（推翻 12-05 的不核对），只核对代号
+        code = page.detail.code if page.detail is not None else ""
+        if code != target.code:
+            return _stop(f"详情页代号不符：读到 {code or '空'}，要 {target.code}")
+        return _click("detail", "点演习", PRACTICE_POINT, f"详情页代号是 {target.code}")
     if page.kind == "squad":
-        if page.squad_mode == "practice":
-            return _click("squad", "编队点开始行动", SQUAD_START_POINT, "蓝色演习编队")
-        mode = {"normal": "普通（正式）", "raid": "突袭", None: "认不出"}[page.squad_mode]
-        return _stop(f"编队打法是{mode}，不是演习")
+        # 编队不管（用户 2026-12-16 定，照 ArknightsAutoOperator）：认出编队页就点开始行动
+        return _click("squad", "编队点开始行动", SQUAD_START_POINT, "认出编队页")
     return _wait("认不出的画面" if page.blocker is None else f"盖着东西：{page.blocker}")
+
+
+def _find_stage(page: NavPage, target: Target, *, on_map: bool) -> Decision:
+    """读到的字里找目标关：代号或关卡名完全一样都算（用户 2026-12-16 定，照 MAA），恰好 1 个才点。"""
+    wanted = {target.code, clean_text(target.name)} - {""}
+    hits = [n for n in page.nodes if n.code in wanted]
+    if len(hits) == 1:
+        where = "地图上" if on_map else "读字"
+        return _click("map", "点目标关", (hits[0].x, hits[0].y), f"{where}恰好一个 {target.code}")
+    seen = "、".join(n.code for n in page.nodes if CODE_RE.match(n.code)) or "无"
+    why = "找不到" if not hits else f"不唯一（{len(hits)} 个）"
+    if on_map:
+        return _stop(f"地图上目标 {target.code} {why}，认出的有：{seen}")
+    return _wait(f"认不出的画面，读字{why} {target.code}，读到的代号有：{seen}")
 
 
 def agrees(a: Decision, b: Decision) -> bool:
@@ -143,14 +156,19 @@ def agrees(a: Decision, b: Decision) -> bool:
 
 
 class RoundTracker:
-    """记住这一把：战斗里扣没扣血、有没有失败页。每种都要连续两次才算数。"""
+    """记住这一把：战斗里扣没扣血、有没有失败页、结算亮了几颗星。每种都要连续两次才算数。
+
+    判输赢看结算星星（用户 2026-12-16 定，照 ArknightsAutoOperator）：三星成功，不到三星失败；
+    扣血只用来决定要不要放弃这一把。
+    """
 
     def __init__(self) -> None:
         self.leaked = False
         self.leak_count: int | None = None  # 连续两次读到同一个 N 才算；只增不减
         self.failed = False
         self._last_leak: int | None = None
-        self._failed_glimpse = False  # 失败页只闪过一次：不敢说失败，更不能说成功
+        self.stars: int | None = None  # 结算页连续两次读到同样几颗星
+        self._last_stars: int | None = None
         self._reset_hits = 0
         self._failed_hits = 0
         self._reads: list[tuple[float, HudRead]] = []  # 最近两次看清的
@@ -160,7 +178,7 @@ class RoundTracker:
         self.leaked = self.failed = False
         self.leak_count = self._last_leak = None
         self._failed_hits = 0
-        self._failed_glimpse = False
+        self.stars = self._last_stars = None
         self._reads = []
         self._settle_at = None
 
@@ -171,13 +189,17 @@ class RoundTracker:
             self._reset()
             return
         self._failed_hits = self._failed_hits + 1 if page.kind == "failed" else 0
-        self._failed_glimpse = self._failed_glimpse or page.kind == "failed"
         if self._failed_hits >= 2:
             self.failed = True
-        if self._settle_at is None and (page.kind == "settle" or page.blocker == "save_proxy"):
-            self._settle_at = t
+        if page.kind == "settle" or page.blocker == "save_proxy":
+            if self._settle_at is None:
+                self._settle_at = t
+            if page.stars is not None and page.stars == self._last_stars:
+                self.stars = page.stars
+            self._last_stars = page.stars
         if page.hud is not None:
             self._settle_at = None  # 还在打，刚才的「结算」是看错了
+            self.stars = self._last_stars = None
             self._reads = [*self._reads[-1:], (t, page.hud)]
             if [r for _t, r in self._reads] == ["leak", "leak"]:
                 self.leaked = True
@@ -197,18 +219,12 @@ class RoundTracker:
         return self._settle_at
 
     def outcome(self) -> Outcome:
-        """结算页上问：这一把算什么。"""
+        """结算页上问：这一把算什么。失败页连续两次 = 失败；否则看星星，没读准星星 = 读不准。"""
         if self.failed:
             return "failed"
-        if self._settle_at is None or len(self._reads) < 2 or self._failed_glimpse:
+        if self._settle_at is None or self.stars is None:
             return "unreadable"
-        if self._settle_at - self._reads[-1][0] > HUD_FRESH_S:
-            return "unreadable"
-        last = {r for _t, r in self._reads}
-        if last == {"leak"}:
-            return "failed"
-        # 扣血标记会一直留着：以前见过、最后却没有，说明哪次看错了
-        return "success" if last == {"clean"} and not self.leaked else "unreadable"
+        return "success" if self.stars == 3 else "failed"
 
 
 class Confirmer:

@@ -13,7 +13,7 @@ import pytest
 
 from wwr.domain.axis import AxisDocument, AxisMeta
 from wwr.engine import WwrRuntime
-from wwr.engine.nav_loop import NavLoop, RoundWatcher, capture_problem, judge_round
+from wwr.nav.nav_loop import NavLoop, RoundWatcher, capture_problem, judge_round
 from wwr.perception.nav_detector import NavPage
 
 # ---- 判结果：只有「离开战斗」且没按停止才算正常打完 ----
@@ -132,7 +132,7 @@ def test_runtime_on_passes_leave_battle_normal(
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime_rounds.check_auto_restart", lambda *_a, **_k: _T())
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert calls == [True]
@@ -236,8 +236,8 @@ def _run_worker(
     doc.settings.end_pause = False  # 开着的话启动就被拒绝，到不了这里
     order: list[str] = []
     monkeypatch.setattr(rt, "_finish_round", lambda *_a: order.append("finish"))
-    monkeypatch.setattr("wwr.engine.runtime.start_session_log", lambda **_k: None)
-    monkeypatch.setattr("wwr.engine.runtime.stop_session_log", lambda: None)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.start_session_log", lambda **_k: None)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.stop_session_log", lambda: None)
     orig = nav.finish_round
 
     def spy(reason: str | None) -> bool:
@@ -291,7 +291,7 @@ def test_runtime_on_builds_watcher(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime_rounds.check_auto_restart", lambda *_a, **_k: _T())
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert rt._nav_loop is not None
@@ -303,6 +303,10 @@ def test_runtime_on_builds_watcher(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 def _hud(read: str) -> NavPage:
     return NavPage("unknown", hud=read)  # type: ignore[arg-type]
+
+
+S3 = NavPage("settle", stars=3)  # 判输赢看星星（2026-12-16）：要连续两次读到
+S2 = NavPage("settle", stars=2)
 
 
 class _NoDetector:
@@ -318,13 +322,13 @@ def _watcher(pages: list[tuple[float, NavPage]]) -> RoundWatcher:
 
 
 def test_clean_round_is_success_after_2s() -> None:
-    w = _watcher([(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, NavPage("settle"))])
+    w = _watcher([(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, S3), (0.7, S3)])
     assert w.ready(2.5) is None  # 结算才 1.9 秒，不判
     assert w.ready(2.6) == "success"
 
 
 def test_leak_round_is_failed() -> None:
-    w = _watcher([(0.0, _hud("leak")), (0.3, _hud("leak")), (0.6, NavPage("settle"))])
+    w = _watcher([(0.0, _hud("leak")), (0.3, _hud("leak")), (0.6, S2), (0.7, S2)])
     assert w.ready(2.6) == "failed"
 
 
@@ -355,9 +359,9 @@ def test_no_settle_keeps_waiting() -> None:
 
 
 def test_hud_flash_09s_restarts_count() -> None:
-    pages = [(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, NavPage("settle"))]
+    pages = [(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, S3), (0.7, S3)]
     pages += [(1.0 + 0.3 * i, _hud("clean")) for i in range(4)]  # 闪回 0.9 秒
-    pages += [(2.2, NavPage("settle"))]
+    pages += [(2.2, S3), (2.3, S3)]
     w = _watcher(pages)
     assert w.ready(2.6) is None
     assert w.ready(4.1) is None
@@ -365,16 +369,16 @@ def test_hud_flash_09s_restarts_count() -> None:
 
 
 def test_hud_flash_015s_restarts_count() -> None:
-    pages = [(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, NavPage("settle"))]
-    pages += [(2.0, _hud("clean")), (2.15, NavPage("settle"))]  # 只闪了一帧
+    pages = [(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, S3), (0.7, S3)]
+    pages += [(2.0, _hud("clean")), (2.15, S3), (2.2, S3)]  # 只闪了一帧
     w = _watcher(pages)
     assert w.ready(4.0) is None
     assert w.ready(4.15) == "success"
 
 
 def test_flash_of_leak_makes_failed() -> None:
-    pages = [(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, NavPage("settle"))]
-    pages += [(1.0, _hud("leak")), (1.3, _hud("leak")), (1.6, NavPage("settle"))]
+    pages = [(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, S3), (0.7, S3)]
+    pages += [(1.0, _hud("leak")), (1.3, _hud("leak")), (1.6, S2), (1.7, S2)]
     assert _watcher(pages).ready(3.6) == "failed"
 
 
@@ -392,7 +396,7 @@ def _ticks(start: float = 0.0, step: float = 1.0) -> Any:
 
 
 def test_finish_round_prints_success(caplog: pytest.LogCaptureFixture) -> None:
-    w = _watcher([(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, NavPage("settle"))])
+    w = _watcher([(0.0, _hud("clean")), (0.3, _hud("clean")), (0.6, S3), (0.7, S3)])
     nav = _nav(w, clock=_ticks(1.0, 0.5))
     with caplog.at_level(logging.INFO):
         assert nav.finish_round("out_of_battle") is True
@@ -401,7 +405,7 @@ def test_finish_round_prints_success(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_finish_round_prints_failed(caplog: pytest.LogCaptureFixture) -> None:
-    w = _watcher([(0.0, _hud("leak")), (0.3, _hud("leak")), (0.6, NavPage("settle"))])
+    w = _watcher([(0.0, _hud("leak")), (0.3, _hud("leak")), (0.6, S2), (0.7, S2)])
     nav = _nav(w, clock=_ticks(1.0, 0.5))
     with caplog.at_level(logging.INFO):
         assert nav.finish_round("out_of_battle") is True
@@ -579,7 +583,7 @@ def _nav_on(
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime_rounds.check_auto_restart", lambda *_a, **_k: _T())
     _with_hotkeys(rt, hk)
     return rt, calls
 
@@ -926,7 +930,7 @@ def test_runtime_nav_remembers_stage(tmp_path: Path, monkeypatch: pytest.MonkeyP
     class _T:
         code, name = "1-7", "暴君"
 
-    monkeypatch.setattr("wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: _T())
+    monkeypatch.setattr("wwr.engine.runtime_rounds.check_auto_restart", lambda *_a, **_k: _T())
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
     assert rt._nav_loop is not None
@@ -935,8 +939,8 @@ def test_runtime_nav_remembers_stage(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 # ---- 5-5g：自动重开从编队进图走新流程 ----
 
-from wwr.engine.nav_loop import start_from_squad  # noqa: E402
-from wwr.engine.nav_policy import Target  # noqa: E402
+from wwr.nav.nav_loop import start_from_squad  # noqa: E402
+from wwr.nav.nav_policy import Target  # noqa: E402
 
 SQUAD = NavPage("squad", squad_mode="practice")
 ORANGE = NavPage("squad", squad_mode="normal")
@@ -1058,11 +1062,10 @@ def test_entry_pause_no_icon_in_05s_no_click() -> None:
     assert s.clicks == [] and s.t < 1.0
 
 
-def test_orange_squad_no_click() -> None:
+def test_orange_squad_is_clicked_too() -> None:  # 编队不管蓝 / 橙（用户 2026-12-16 定）
     s = _Squad(ORANGE)
-    r = s.run()
-    assert not r.ok
-    assert s.clicks == [] and "arm" not in s.log
+    s.run()
+    assert len(s.clicks) == 1
 
 
 def test_hud_thinks_in_battle_no_click() -> None:
@@ -1157,7 +1160,7 @@ def test_stop_after_click_disarms() -> None:
 def _nav_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: Any, *, in_battle: bool = False
 ) -> tuple[NavLoop, _FakeWorkerScheduler, list[str]]:
-    from wwr.engine.stage_nav import NavResult
+    from wwr.nav.stage_nav import NavResult
 
     rt = _bare_runtime(tmp_path)
     nav = _nav(_FakeWatcher("success"), target=Target("1-7", "暴君"))
@@ -1174,13 +1177,13 @@ def _nav_worker(
         rt, "_enter_battle_from_squad", lambda *_a, **_k: ran.append("old") or True
     )
     monkeypatch.setattr(
-        "wwr.engine.runtime.start_from_squad",
+        "wwr.engine.runtime_rounds.start_from_squad",
         lambda *_a, **_k: ran.append("new") or NavResult(*result),
     )
     monkeypatch.setattr(rt, "_wait_battle_start", lambda *_a, **_k: True)
     monkeypatch.setattr(rt, "_finish_round", lambda *_a: None)
-    monkeypatch.setattr("wwr.engine.runtime.start_session_log", lambda **_k: None)
-    monkeypatch.setattr("wwr.engine.runtime.stop_session_log", lambda: None)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.start_session_log", lambda **_k: None)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.stop_session_log", lambda: None)
     clk = dataclasses.replace(rt._state_store.clock(), in_battle=in_battle)
     monkeypatch.setattr(rt._state_store, "clock", lambda: clk)
     doc = AxisDocument(meta=AxisMeta(name="t", stage_code="1-7"))
@@ -1195,6 +1198,8 @@ def _nav_worker(
 def _game_in_foreground(monkeypatch: pytest.MonkeyPatch) -> None:
     """单元测试里没有真窗口：起跑要切前台，一律当成已经切好了。"""
     monkeypatch.setattr("wwr.engine.runtime.is_foreground", lambda _hwnd: True)
+    monkeypatch.setattr("wwr.engine.runtime_battle_entry.is_foreground", lambda _hwnd: True)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.is_foreground", lambda _hwnd: True)
 
 
 def test_nav_worker_uses_new_squad_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1225,7 +1230,7 @@ def test_runtime_on_keeps_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     rt, _calls = _runtime(tmp_path, monkeypatch)
     (tmp_path / "nav_dev.json").write_text('{"auto_restart": true}', encoding="utf-8")
     monkeypatch.setattr(
-        "wwr.engine.runtime.check_auto_restart", lambda *_a, **_k: Target("1-7", "暴君")
+        "wwr.engine.runtime_rounds.check_auto_restart", lambda *_a, **_k: Target("1-7", "暴君")
     )
     with pytest.raises(RuntimeError, match="已建调度器"):
         rt.start_run()
@@ -1259,12 +1264,11 @@ def test_after_click_polls_start_frame_fast() -> None:
 
 # ---- 5-6：判出失败后回编队，停在蓝色编队 ----
 
-from wwr.engine.nav_loop import back_to_squad  # noqa: E402
-from wwr.engine.nav_policy import RoundTracker  # noqa: E402
+from wwr.nav.nav_loop import back_to_squad  # noqa: E402
 from wwr.perception.nav_detector import DetailInfo, MapNode  # noqa: E402
 
 FAILED_P = NavPage("failed")
-SETTLE_P = NavPage("settle")
+SETTLE_P = NavPage("settle", stars=0)
 MAP_P = NavPage("map", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),))
 DETAIL_P = NavPage("detail", detail=DetailInfo("1-7", 0.9, "暴君", "normal", True, False))
 TRIP = [FAILED_P, SETTLE_P, MAP_P, DETAIL_P, SQUAD]  # 每点一下走到下一个画面
@@ -1305,15 +1309,10 @@ class _Trip:
     def sleep(self, s: float) -> None:
         self.t += s
 
-    def run(self, tracker: RoundTracker | None = None) -> Any:
-        if tracker is None:
-            tracker = RoundTracker()
-            for i in range(2):
-                tracker.feed(FAILED_P, i * 0.3)
+    def run(self) -> Any:
         return back_to_squad(
             Target("1-7", "暴君"),
             self,
-            tracker=tracker,
             look=lambda: self.pages[0],
             capture=lambda: self.capture,
             stopped=lambda: self.stop,
@@ -1344,14 +1343,25 @@ def test_trip_capture_broken_no_click() -> None:
     assert r.code == "capture" and s.clicks == []
 
 
-def test_trip_not_failed_no_click() -> None:
+def test_trip_three_stars_no_click() -> None:
     s = _Trip()
-    s.pages = [SETTLE_P] * 5
-    tracker = RoundTracker()
-    for i in range(3):
-        tracker.feed(_hud("clean"), i * 0.3)
-    r = s.run(tracker)
+    s.pages = [NavPage("settle", stars=3)] * 5
+    r = s.run()
     assert s.clicks == [] and r.code == "success"
+
+
+def test_trip_settle_ignored_is_clicked_again_up_to_four() -> None:
+    s = _Trip()
+    s.pages = [FAILED_P] + [SETTLE_P] * 10  # 结算页点了游戏不理
+    r = s.run()
+    assert len(s.clicks) == 5 and r.code == "again"  # 失败页 1 下 + 结算页 4 下
+
+
+def test_trip_finds_stage_without_episode() -> None:
+    s = _Trip()
+    s.pages[2] = NavPage("unknown", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),))  # 没有 EPISODE
+    r = s.run()
+    assert r.ok and r.code == "on_squad" and s.clicks[2] == (959, 338)
 
 
 def test_trip_stop_midway() -> None:
@@ -1392,11 +1402,11 @@ def test_trip_lost_foreground_stops() -> None:
     assert not r.ok and len(s.clicks) == 3 and "游戏不在前台" in r.message
 
 
-def test_trip_orange_squad_refused() -> None:
+def test_trip_orange_squad_is_fine() -> None:  # 编队不管（用户 2026-12-16 定）
     s = _Trip()
     s.pages[-1] = ORANGE
     r = s.run()
-    assert not r.ok and len(s.clicks) == 4
+    assert r.ok and r.code == "on_squad" and len(s.clicks) == 4
 
 
 # ---- 5-6：worker 判出失败才回编队 ----
@@ -1409,16 +1419,16 @@ def _trip_worker(
     result: tuple[bool, str, str] = (True, "on_squad", "已到蓝色演习编队"),
     reason: str = "out_of_battle",
 ) -> tuple[NavLoop, list[str], list[Any]]:
-    from wwr.engine.stage_nav import NavResult
+    from wwr.nav.stage_nav import NavResult
 
     nav = _nav(_FakeWatcher(outcome), target=Target("1-7", "暴君"))
     trips: list[Any] = []
 
     def fake(*_a: Any, **k: Any) -> Any:
-        trips.append(k.get("tracker"))
+        trips.append(k)
         return NavResult(*result)
 
-    monkeypatch.setattr("wwr.engine.runtime.back_to_squad", fake)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.back_to_squad", fake)
     rt = _bare_runtime(tmp_path)
     nexts: list[str] = []
     monkeypatch.setattr(rt, "_next_round", lambda *_a, **_k: nexts.append("next") and None)
@@ -1432,7 +1442,7 @@ def test_worker_failed_goes_back_to_squad(
     with caplog.at_level(logging.INFO):
         nav, order, trips = _trip_worker(tmp_path, monkeypatch, "failed")
     assert order == ["finish", "judge", "next"]  # 没有红字，回到编队就准备下一把
-    assert trips == [nav.watcher.tracker]  # 接着用看血线程那份记录
+    assert len(trips) == 1
     assert "已到蓝色演习编队" in caplog.text
 
 
@@ -1490,7 +1500,7 @@ def _loop_worker(
     rt: WwrRuntime | None = None,
 ) -> tuple[WwrRuntime, NavLoop, list[str], list[Any], list[_FakeWatcher]]:
     """一直跑到停：每把的结果按 ``outcomes``，编队点开始的结果按 ``squads``（缺省都成功）。"""
-    from wwr.engine.stage_nav import NavResult
+    from wwr.nav.stage_nav import NavResult
 
     rt = rt or _bare_runtime(tmp_path)
     doc = _doc()
@@ -1526,17 +1536,17 @@ def _loop_worker(
         log.append("prepare")
         return _RoundSch(str(n), log, during.get(n)), object(), object(), None
 
-    monkeypatch.setattr("wwr.engine.runtime.start_from_squad", fake_squad)
-    monkeypatch.setattr("wwr.engine.runtime.back_to_squad", fake_trip)
-    monkeypatch.setattr("wwr.engine.runtime.RoundWatcher", lambda *_a, **_k: next(made))
+    monkeypatch.setattr("wwr.engine.runtime_rounds.start_from_squad", fake_squad)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.back_to_squad", fake_trip)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.RoundWatcher", lambda *_a, **_k: next(made))
     monkeypatch.setattr(rt, "_prepare_round", fake_prepare)
     monkeypatch.setattr(rt, "_wait_battle_start", lambda *_a, **_k: True)
     monkeypatch.setattr(rt, "_finish_round", lambda *_a: log.append("finish"))
     monkeypatch.setattr(type(rt._clock_pump), "capture_bus", property(lambda _s: _FakeBus()))
     monkeypatch.setattr(
-        "wwr.engine.runtime.start_session_log", lambda **_k: log.append("log_start")
+        "wwr.engine.runtime_rounds.start_session_log", lambda **_k: log.append("log_start")
     )
-    monkeypatch.setattr("wwr.engine.runtime.stop_session_log", lambda: log.append("log_stop"))
+    monkeypatch.setattr("wwr.engine.runtime_rounds.stop_session_log", lambda: log.append("log_stop"))
     rt._run_worker(  # type: ignore[arg-type]
         _RoundSch("1", log, during.get(1)), object(), doc, None, object(), None, nav
     )
@@ -1685,12 +1695,12 @@ def test_prepare_round_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(pump, "switch_clock", lambda *_a, **_k: order.append("switch_clock"))
     monkeypatch.setattr(rt._card_detector, "preload", lambda **_k: order.append("preload"))
     monkeypatch.setattr(rt, "_ensure_touch", lambda: object())
-    monkeypatch.setattr("wwr.engine.runtime.ActionPrimitives", _Prim)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.ActionPrimitives", _Prim)
     monkeypatch.setattr(
-        "wwr.engine.runtime.RunRecorder",
+        "wwr.engine.runtime_rounds.RunRecorder",
         lambda: order.append("recorder") or SimpleNamespace(record_event=lambda *_a, **_k: None),
     )
-    monkeypatch.setattr("wwr.engine.runtime.AxisScheduler", make_scheduler)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.AxisScheduler", make_scheduler)
     monkeypatch.setattr(
         pump,
         "set_entry_pause",
@@ -1706,7 +1716,7 @@ def test_prepare_round_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_walk_to_squad_rejects_failed_page(tmp_path: Path) -> None:
-    from wwr.engine.nav_policy import Target
+    from wwr.nav.nav_policy import Target
     from wwr.perception.nav_detector import NavPage
 
     rt = _bare_runtime(tmp_path)
@@ -1719,11 +1729,11 @@ def test_walk_to_squad_rejects_failed_page(tmp_path: Path) -> None:
         stopped=lambda: False,
     )
     assert got is not None and not got.ok and got.code == "bad_start"
-    assert "起跑只接" in got.message
+    assert "起跑不接" in got.message
 
 
 def test_walk_to_squad_passes_when_already_on_squad(tmp_path: Path) -> None:
-    from wwr.engine.nav_policy import Target
+    from wwr.nav.nav_policy import Target
     from wwr.perception.nav_detector import NavPage
 
     rt = _bare_runtime(tmp_path)
@@ -1739,8 +1749,8 @@ def test_walk_to_squad_passes_when_already_on_squad(tmp_path: Path) -> None:
 
 
 def test_walk_to_squad_walks_from_map(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from wwr.engine.nav_policy import Target
-    from wwr.engine.stage_nav import NavResult
+    from wwr.nav.nav_policy import Target
+    from wwr.nav.stage_nav import NavResult
     from wwr.perception.nav_detector import MapNode, NavPage
 
     called: list[tuple[Any, ...]] = []
@@ -1749,7 +1759,7 @@ def test_walk_to_squad_walks_from_map(tmp_path: Path, monkeypatch: pytest.Monkey
         called.append(a)
         return NavResult(True, "on_squad", "到「蓝色演习编队」了")
 
-    monkeypatch.setattr("wwr.engine.runtime.run_flow", fake_flow)
+    monkeypatch.setattr("wwr.engine.runtime_rounds.run_flow", fake_flow)
     rt = _bare_runtime(tmp_path)
     nav = _nav(_FakeWatcher("failed"), target=Target("1-7", "暴君"))
     got = rt._walk_to_squad(

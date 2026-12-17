@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from wwr.engine.nav_flow import ENTER, Step, run_flow
-from wwr.engine.nav_policy import Target
+from wwr.nav.nav_flow import BACK, BACK_START, ENTER, Step, run_flow
+from wwr.nav.nav_policy import BLANK_POINT, Target
 from wwr.perception.nav_detector import DetailInfo, MapNode, NavPage
 
 T = Target("1-7", "暴君")
@@ -64,7 +64,7 @@ class _Run:
         self.hands = _Hands(looks=lambda: self.i)
         self.result = run_flow(
             kwargs.pop("flow", ENTER),  # type: ignore[arg-type]
-            "map",
+            kwargs.pop("start", "map"),  # type: ignore[arg-type]
             T,
             self.hands,
             look=self._look,
@@ -109,17 +109,26 @@ def test_practice_click_waits_for_dwell():
     assert r.hands.at_click[1] >= 4  # 0.3 秒 / 0.15 秒一看：至少第 4 帧才点演习
 
 
-def test_detail_is_clicked_even_if_fields_look_wrong():
-    """详情页不核对（用户 2026-12-05 定）：字段再不对劲，认出就点演习。"""
-    wrong = NavPage("detail", detail=DetailInfo("1-1", 0.9, "孤岛", "raid", False, True))
-    r = _Run([MAP, BLIND, wrong, wrong, wrong, BLIND, SQUAD])
+def test_detail_checks_code_only():
+    """详情页只核对代号（用户 2026-12-16 定）：代号对了，别的字段再不对劲也点演习。"""
+    odd = NavPage("detail", detail=DetailInfo("1-7", 0.9, "孤岛", "raid", False, True))
+    r = _Run([MAP, BLIND, odd, odd, odd, BLIND, SQUAD])
     assert r.hands.clicks == [(959, 338), (1340, 985)]
     assert r.result.ok and r.result.code == "on_squad"
 
 
-def test_bare_detail_page_without_reading_is_clicked():
-    r = _Run([MAP, BLIND, NavPage("detail"), NavPage("detail"), NavPage("detail"), BLIND, SQUAD])
-    assert r.hands.clicks == [(959, 338), (1340, 985)]
+def test_detail_wrong_code_is_not_clicked():
+    wrong = NavPage("detail", detail=DetailInfo("1-1", 0.9, "暴君", "normal", True, False))
+    r = _Run([MAP, BLIND, wrong])
+    assert r.hands.clicks == [(959, 338)]
+    assert not r.result.ok and r.result.code == "timeout"
+    assert "代号不符" in r.result.message
+
+
+def test_bare_detail_page_without_code_is_not_clicked():
+    r = _Run([MAP, BLIND, NavPage("detail")])
+    assert r.hands.clicks == [(959, 338)]
+    assert not r.result.ok and "读到 空" in r.result.message
 
 
 def test_map_without_target_clicks_nothing():
@@ -203,13 +212,51 @@ def test_stopped_before_click():
     assert result.code == "stopped"
 
 
-def test_entry_for_accepts_squad_map_detail_only():
-    from wwr.engine.nav_flow import entry_for
+def test_entry_for_skips_settle_failed_battle_only():
+    from wwr.nav.nav_flow import entry_for
 
     assert entry_for(SQUAD) == ()  # 已经在编队：不用走
+    assert entry_for(NavPage("squad", squad_mode="normal")) == ()  # 编队不管（2026-12-16）
     assert entry_for(MAP) == ("map",)
     assert entry_for(DETAIL) == ("detail",)
+    assert entry_for(BLIND) == ("map",)  # 认不出的画面从找关卡起步（2026-12-16）
     assert entry_for(NavPage("failed")) is None  # 失败页、结算页不接（用户定）
     assert entry_for(NavPage("settle")) is None
-    assert entry_for(BLIND) is None
-    assert entry_for(NavPage("squad", squad_mode="normal")) is None  # 不是演习编队
+    assert entry_for(NavPage("unknown", hud="clean")) is None  # 战斗中不接
+
+
+# ---- 2026-12-16：按流程读字找关卡、离开战斗也走节点表（照 ArknightsAutoOperator） ----
+
+TEXT = NavPage("unknown", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),))  # 没有 EPISODE，读字读到
+FAILED = NavPage("failed")
+SETTLE2 = NavPage("settle", stars=2)
+SETTLE3 = NavPage("settle", stars=3)
+
+
+def test_find_stage_on_page_without_episode():
+    r = _Run([BLIND, TEXT, BLIND, DETAIL, DETAIL, DETAIL, DETAIL, SQUAD])
+    assert r.hands.clicks == [(959, 338), (1340, 985)]
+    assert r.result.code == "on_squad"
+
+
+def test_unknown_page_text_is_ignored_when_not_finding_stage():
+    r = _Run([TEXT], start="detail")
+    assert r.hands.clicks == [] and r.result.code == "timeout"
+
+
+def test_back_walks_failed_settle_stage_practice():
+    pages = [FAILED] * 10 + [BLIND, *[SETTLE2] * 16, BLIND, TEXT, *[DETAIL] * 4, SQUAD]
+    r = _Run(pages, flow=BACK, start=BACK_START)
+    assert r.hands.clicks == [BLANK_POINT, BLANK_POINT, (959, 338), (1340, 985)]
+    assert r.result.ok and r.result.code == "on_squad"
+
+
+def test_back_three_stars_is_success_without_click():
+    r = _Run([BLIND, SETTLE3], flow=BACK, start=BACK_START)
+    assert r.hands.clicks == [] and r.result.ok and r.result.code == "success"
+
+
+def test_back_settle_clicked_again_at_most_four_times():
+    r = _Run([*[FAILED] * 10, *[SETTLE2] * 200], flow=BACK, start=BACK_START)
+    assert r.hands.clicks == [BLANK_POINT] * 5  # 失败页 1 下 + 结算页 4 下
+    assert not r.result.ok and r.result.code == "again"

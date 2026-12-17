@@ -538,3 +538,88 @@ def test_identify_card_full_uses_global_best(monkeypatch: pytest.MonkeyPatch) ->
         lambda gray, card, templates, y_offset=0: ("伊内丝", 0.92),
     )
     assert det._identify_card_full(np.zeros((40, 40), np.uint8), {}) == "伊内丝"
+
+
+# ---- 认关卡读字（用户 2026-12-16 定，照 MAA）----------------------------------
+
+
+def test_clean_text_and_code_prefix():
+    from wwr.perception.nav_detector import clean_text, code_prefix
+
+    assert clean_text(" ｓ２－３ ") == "S2-3"
+    assert clean_text("1—7") == "1-7"
+    assert code_prefix("1-7欣") == "1-7"  # 详情页代号右边紧挨图标，常多读一个字
+    assert code_prefix("H10-3") == "H10-3"
+    assert code_prefix("OPERATION") == ""
+    assert code_prefix("") == ""
+
+
+def test_find_nodes_ocr_reads_whole_screen_at_1280x720():
+    import numpy as np
+
+    from wwr.perception.nav_detector import StageOcr, find_nodes_ocr
+
+    seen: list[tuple[int, int]] = []
+
+    def boxes(img):
+        seen.append(img.shape[:2])
+        return [
+            {"text": "1-7", "score": 0.99, "x": 600, "y": 220, "w": 40, "h": 10},
+            {"text": "暴 君", "score": 0.95, "x": 100, "y": 100, "w": 60, "h": 20},
+            {"text": "", "score": 0.5, "x": 0, "y": 0, "w": 5, "h": 5},
+        ]
+
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    nodes = find_nodes_ocr(frame, StageOcr(boxes=boxes, line=lambda _img: ""))
+    assert seen == [(720, 1280)]
+    assert [(n.code, n.x, n.y) for n in nodes] == [("暴君", 195, 165), ("1-7", 930, 338)]
+
+
+def _stars_frame(lit: tuple[float, ...]) -> np.ndarray:
+    """三颗星的位置涂青色：每颗按比例涂满几行。"""
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    y0, y1 = nd.STAR_ROW
+    for x, part in zip(nd.STAR_XS, lit, strict=True):
+        rows = round((y1 - y0) * part)
+        frame[y0 : y0 + rows, x : x + nd.STAR_W] = (255, 230, 0)  # BGR 青色
+    return frame
+
+
+@pytest.mark.parametrize(
+    ("lit", "want"),
+    [
+        ((0.45, 0.45, 0.45), 3),
+        ((0.45, 0.45, 0.0), 2),
+        ((0.4, 0.0, 0.0), 1),
+        ((0.0, 0.0, 0.0), 0),
+        ((0.45, 0.12, 0.0), None),  # 一颗半亮不亮：动画、淡出
+    ],
+)
+def test_read_stars_counts_cyan_stars(lit, want):
+    assert nd.read_stars(_stars_frame(lit)) == want
+
+
+def _ocr_boxes(*texts: str) -> nd.StageOcr:
+    boxes = [
+        {"text": t, "score": 0.9, "x": 100 + 80 * i, "y": 200, "w": 40, "h": 10}
+        for i, t in enumerate(texts)
+    ]
+    return nd.StageOcr(boxes=lambda _img: boxes, line=lambda _img: "")
+
+
+def test_find_stage_reads_unknown_pages_only_when_asked():
+    det = NavDetector()
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    sto = _ocr_boxes("1-6", "1-7")
+    assert det.detect(frame, stage_ocr=sto).nodes == ()  # 不找关卡：不读字
+    page = det.detect(frame, stage_ocr=sto, find_stage=True)
+    assert page.kind == "unknown" and [n.code for n in page.nodes] == ["1-6", "1-7"]
+
+
+def test_find_stage_ignores_quick_menu():
+    page = NavDetector().detect(
+        np.zeros((1080, 1920, 3), np.uint8),
+        stage_ocr=_ocr_boxes("首页", "1-7", "公开招募"),
+        find_stage=True,
+    )
+    assert page.nodes == () and page.blocker == "quick_menu"

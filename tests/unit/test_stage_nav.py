@@ -11,10 +11,10 @@ import numpy as np
 import pytest
 
 import tools.nav_click as nc
-import wwr.engine.nav_hands as nh
-import wwr.engine.stage_nav as sn
-from wwr.engine.nav_policy import BLANK_POINT, SQUAD_START_POINT, RoundTracker, Target
-from wwr.engine.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle
+import wwr.nav.nav_hands as nh
+import wwr.nav.stage_nav as sn
+from wwr.nav.nav_policy import BLANK_POINT, SQUAD_START_POINT, RoundTracker, Target
+from wwr.nav.stage_nav import EnterStage, LeaveBattle, NavResult, StartBattle
 from wwr.perception import OcrService
 from wwr.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
 
@@ -26,7 +26,9 @@ CLEAN = NavPage("unknown", hud="clean")
 LEAK = NavPage("unknown", hud="leak")
 BLIND = NavPage("unknown")
 FAILED = NavPage("failed")
-SETTLE = NavPage("settle")
+SETTLE = NavPage("settle", stars=2)  # 不到三星：点空白继续
+SETTLE3 = NavPage("settle", stars=3)  # 三星：成功，不点
+SETTLE_DIM = NavPage("settle")  # 星星没读准
 MAP = NavPage("map", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),))
 DETAIL = NavPage("detail", detail=DetailInfo("1-7", 0.9, "暴君", "normal", True, False))
 SQUAD = NavPage("squad", squad_mode="practice")
@@ -108,7 +110,7 @@ def test_failed_waits_one_second_settle_waits_two():
 
 
 def test_success_never_clicks():
-    r = _Run().play(CLEAN, 3).play(BLIND, 1).play(SETTLE, 10)
+    r = _Run().play(CLEAN, 3).play(BLIND, 1).play(SETTLE3, 10)
     assert r.hands.clicks == [] and r.code() == "success" and r.result.ok
 
 
@@ -126,9 +128,9 @@ def test_nothing_happens_before_a_battle_is_seen(page):
     assert r.result is None and r.hands.clicks == []
 
 
-def test_unreadable_result_stops_without_click():
-    r = _Run().play(CLEAN, 3).play(BLIND, 10).play(SETTLE, 10)
-    assert r.hands.clicks == [] and r.code() == "refused"
+def test_unread_stars_wait_without_click():
+    r = _Run().play(CLEAN, 3).play(BLIND, 10).play(SETTLE_DIM, 10)
+    assert r.hands.clicks == [] and r.result is None
 
 
 @pytest.mark.parametrize(
@@ -284,17 +286,23 @@ def test_enter_bad_map_stops_without_click(page, word):
     assert r.hands.clicks == [] and r.code() == "refused" and word in r.result.message
 
 
-@pytest.mark.parametrize("page", [PROXY, NO_NAME, WRONG, GREY])
+def test_enter_wrong_code_does_not_click_practice():
+    """详情页核对代号（用户 2026-12-16 定）：代号不对不点演习。"""
+    r = _at_detail().play(WRONG, 30)
+    assert r.hands.clicks == [NODE]
+
+
+@pytest.mark.parametrize("page", [PROXY, NO_NAME, GREY])
 def test_enter_clicks_practice_without_checks(page):
-    """详情页不核对（用户 2026-12-05 定）：字段不对劲也点演习。"""
+    """详情页只核对代号（用户 2026-12-16 定）：别的字段不对劲也点演习。"""
     r = _at_detail().play(page, 2.4).play(BLIND, 0.9).play(SQUAD, 3)
     assert r.hands.clicks == [NODE, PRACTICE]
 
 
 @pytest.mark.parametrize("mode", ["normal", "raid", None])
-def test_enter_wrong_squad_is_not_success(mode):
+def test_enter_any_squad_is_success(mode):  # 编队不管蓝 / 橙（用户 2026-12-16 定）
     r = _at_detail().play(DETAIL, 2.4).play(BLIND, 0.9).play(NavPage("squad", squad_mode=mode), 10)
-    assert len(r.hands.clicks) == 2 and r.code() == "refused" and not r.result.ok
+    assert len(r.hands.clicks) == 2 and r.code() == "on_squad" and r.result.ok
 
 
 @pytest.mark.parametrize(
@@ -354,11 +362,9 @@ def test_start_one_glimpse_of_battle_is_not_enough():
 
 
 @pytest.mark.parametrize("mode", ["normal", "raid", None])
-def test_start_never_clicks_wrong_squad(mode):
+def test_start_clicks_any_squad(mode):  # 编队不管蓝 / 橙（用户 2026-12-16 定）
     r = _start().play(NavPage("squad", squad_mode=mode), 4)
-    assert r.result is None  # 还没到 5 秒
-    r.play(NavPage("squad", squad_mode=mode), 4)
-    assert r.hands.clicks == [] and r.code() == "refused" and "不是演习" in r.result.message
+    assert r.hands.clicks == [SQUAD_START_POINT] and r.result is None
 
 
 @pytest.mark.parametrize("page", [BLIND, FIXED])
@@ -383,13 +389,6 @@ def test_start_stops_on_other_pages(page, code):
     r = _started().play(BLIND, 1.5).play(page, 8)
     assert r.hands.clicks == [SQUAD_START_POINT]
     assert r.code() == ("in_battle" if page is CLEAN else code)
-
-
-def test_start_short_wrong_color_restarts_the_count():
-    r = _start()
-    for _ in range(5):
-        r.play(SQUAD, 0.3).play(NavPage("squad", squad_mode=None), 0.6)
-    assert r.hands.clicks == [] and r.result is None
 
 
 def test_start_no_reaction_and_timeout_do_not_click_again():
@@ -689,12 +688,12 @@ def test_leave_with_tracker_skips_battle_wait():
     assert r.code() == "on_map"
 
 
-def test_leave_with_clean_tracker_is_success_no_click():
+def test_leave_three_stars_is_success_no_click():
     tracker = RoundTracker()
     for i in range(3):
         tracker.feed(CLEAN, i * 0.3)
     r = _Run()
     r.t = 1.0
     r.nav = LeaveBattle(T, r.hands, tracker=tracker)
-    r.play(SETTLE, 10)
+    r.play(SETTLE3, 10)
     assert r.hands.clicks == [] and r.code() == "success"

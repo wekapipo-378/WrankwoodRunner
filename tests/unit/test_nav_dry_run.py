@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import tools.nav_dry_run as dr
-from wwr.engine.nav_policy import Target
+from wwr.nav.nav_policy import Target
 from wwr.perception import OcrService
 from wwr.perception.nav_detector import DetailInfo, MapNode, NavDetector, NavPage
 
@@ -101,8 +101,9 @@ def test_unknown_hint_once_and_rearmed(tmp_path):
     assert sum("20 秒" in x for x in lines) == 2
 
 
-def test_detail_clicks_practice_without_checks(tmp_path):
-    bad = DetailInfo("1-1", 0.99, "孤岛", "normal", False, True)
+def test_detail_checks_code_only(tmp_path):
+    """详情页只核对代号（用户 2026-12-16 定）：代号对了，名字、代理、演习键不对劲也点演习。"""
+    bad = DetailInfo("1-7", 0.99, "孤岛", "normal", False, True)
     dry, det, lines = _dry(tmp_path, NavPage("detail", detail=bad))
     dry.feed(FRAME, 0.0)
     dry.feed(FRAME, 0.3)
@@ -140,7 +141,7 @@ def test_battle_result_is_printed_and_logged(tmp_path):
     play(NavPage("unknown", hud="clean"), 80)
     assert sum("没扣血" in x for x in lines) == 1
     assert not any("认不出画面" in x and "提示" in x for x in lines)  # 战斗中不提示
-    play(NavPage("settle"))
+    play(NavPage("settle", stars=3))
     assert "成功" in lines[-1] and dry.clicks == []
     play(NavPage("map", nodes=(MapNode("1-7", 959, 338, 0.9, 0.9),)))
     play(NavPage("unknown", hud="clean"))
@@ -148,7 +149,7 @@ def test_battle_result_is_printed_and_logged(tmp_path):
     assert "扣过血" not in lines[-1]  # 只看到一次不算
     play(NavPage("unknown", hud="leak"))
     assert sum("扣过血" in x for x in lines) == 1
-    play(NavPage("settle"))
+    play(NavPage("settle", stars=2))
     assert "会点：结算页点空白" in lines[-1]
     dry.close()
     rows = _rows(dry)

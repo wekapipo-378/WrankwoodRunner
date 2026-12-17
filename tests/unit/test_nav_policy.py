@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-import wwr.engine.nav_policy as np_
-from wwr.engine.nav_policy import (
+import wwr.nav.nav_policy as np_
+from wwr.nav.nav_policy import (
     Confirmer,
     Decision,
     RoundTracker,
@@ -46,6 +46,12 @@ def _detail(**kw) -> NavPage:
         (NavPage("map", nodes=(_node("1-6", 245, 518), _node("1-7"))), "点目标关", (959, 338)),
         (_detail(), "点演习", (1340, 985)),
         (NavPage("squad", squad_mode="practice"), "编队点开始行动", np_.SQUAD_START_POINT),
+        (NavPage("squad", squad_mode="normal"), "编队点开始行动", np_.SQUAD_START_POINT),  # 编队不管
+        (NavPage("squad", squad_mode=None), "编队点开始行动", np_.SQUAD_START_POINT),
+        (NavPage("settle", stars=2), "结算页点空白", np_.BLANK_POINT),
+        (NavPage("settle", stars=0), "结算页点空白", np_.BLANK_POINT),
+        (NavPage("unknown", nodes=(_node("1-6", 245, 518), _node("1-7"))), "点目标关", (959, 338)),
+        (NavPage("unknown", nodes=(_node("暴君", 500, 600),)), "点目标关", (500, 600)),
     ],
 )
 def test_click_rules(page, action, point):
@@ -63,10 +69,11 @@ def test_click_rules(page, action, point):
         (NavPage("map", nodes=(_node("1-70"), _node("11-7"))), "stop", "找不到"),
         (NavPage("map", nodes=(_node("1-7"), _node("1-7", 300, 300))), "stop", "不唯一"),
         (NavPage("map"), "stop", "找不到"),
-        (NavPage("squad", squad_mode="normal"), "stop", "普通"),
-        (NavPage("squad", squad_mode="raid"), "stop", "突袭"),
-        (NavPage("squad", squad_mode=None), "stop", "认不出"),
+        (NavPage("settle"), "wait", "星星"),
         (NavPage("unknown"), "wait", "认不出"),
+        (NavPage("unknown", nodes=(_node("1-6"),)), "wait", "找不到"),
+        (NavPage("unknown", nodes=(_node("1-7"), _node("暴君", 300, 300))), "wait", "不唯一"),
+        (NavPage("unknown", nodes=(_node("1-7", 1700, 60),)), "stop", "禁区"),  # 地图禁区照样套
         (NavPage("unknown", blocker="save_proxy"), "wait", "save_proxy"),
         (NavPage("unsupported"), "wait", "16:9"),
     ],
@@ -77,17 +84,30 @@ def test_no_point_unless_everything_fits(page, verdict, word):
     assert any(word in r for r in d.reasons)
 
 
-def test_detail_never_checks_anything():
-    """用户 2026-12-05 定：详情页不核对，认出就点演习。"""
+def test_detail_checks_code_only():
+    """用户 2026-12-16 定：详情页只核对代号，别的字段不管。"""
     for page in (
-        _detail(code="1-1"),
         _detail(name=None),
         _detail(difficulty="raid", proxy_on=None),
         _detail(practice_enabled=False),
-        NavPage("detail"),
     ):
         d = decide(page, T)
         assert (d.verdict, d.action, d.point) == ("click", "点演习", (1340, 985))
+    for page in (_detail(code="1-1"), _detail(code=""), NavPage("detail")):
+        d = decide(page, T)
+        assert d.verdict == "stop" and "代号不符" in d.reasons[0]
+
+
+def test_map_matches_code_or_name():
+    """地图读字（用户 2026-12-16 定）：代号或关卡名完全一样都算，别的字不算。"""
+    by_name = NavPage("map", nodes=(MapNode("暴君", 900, 400, 0.9, 0.9), MapNode("1-6", 700, 300, 0.9, 0.9)))
+    d = decide(by_name, T)
+    assert (d.verdict, d.point) == ("click", (900, 400))
+    noise = NavPage("map", nodes=(MapNode("OPERATION", 900, 400, 0.9, 0.9), MapNode("1-6", 700, 300, 0.9, 0.9)))
+    d = decide(noise, T)
+    assert d.verdict == "stop" and "1-6" in d.reasons[0] and "OPERATION" not in d.reasons[0]
+    both = NavPage("map", nodes=(MapNode("1-7", 900, 380, 0.9, 0.9), MapNode("暴君", 900, 420, 0.9, 0.9)))
+    assert decide(both, T).verdict == "stop"  # 代号和名字各认出一段：不唯一，不点
 
 
 @pytest.mark.parametrize(
@@ -127,22 +147,23 @@ def test_practice_point_is_far_from_neighbours():
 # ---- 这一把算什么 ---------------------------------------------------------
 
 
-def test_settle_depends_on_outcome():
-    page = NavPage("settle")
-    d = decide(page, T, "failed")
-    assert (d.verdict, d.action, d.point) == ("click", "结算页点空白", np_.BLANK_POINT)
-    for outcome, verdict in (("success", "done"), ("unreadable", "stop")):
-        d = decide(page, T, outcome)
-        assert (d.verdict, d.point, d.action) == (verdict, None, "")
-    assert decide(page, T).verdict == "stop"  # 没说结果就不许点
+def test_settle_judged_by_stars():  # 用户 2026-12-16 定，照 ArknightsAutoOperator
+    d = decide(NavPage("settle", stars=3), T)
+    assert (d.verdict, d.point, d.action) == ("done", None, "")
+    d = decide(NavPage("settle", stars=1), T)
+    assert (d.verdict, d.action) == ("click", "结算页点空白")
+    assert decide(NavPage("settle"), T).verdict == "wait"  # 星星没读准不点
 
 
 CLEAN = NavPage("unknown", hud="clean")
 LEAK = NavPage("unknown", hud="leak")
 BLIND = NavPage("unknown")
 FAILED = NavPage("failed")
-SETTLE = NavPage("settle")
-SAVE = NavPage("unknown", blocker="save_proxy")
+S3 = NavPage("settle", stars=3)
+S2 = NavPage("settle", stars=2)
+S0 = NavPage("settle", stars=0)
+SD = NavPage("settle")  # 星星没读准
+SAVE3 = NavPage("unknown", blocker="save_proxy", stars=3)
 MAP = NavPage("map", nodes=(_node("1-7"),))
 
 
@@ -156,20 +177,17 @@ def _outcome(*pages: NavPage, gap: float = 0.3) -> str:
 @pytest.mark.parametrize(
     ("pages", "want"),
     [
-        ([CLEAN, CLEAN, BLIND, SETTLE], "success"),
-        ([CLEAN, CLEAN, BLIND, SAVE, SAVE, SETTLE], "success"),
-        ([CLEAN, LEAK, LEAK, BLIND, SETTLE], "failed"),
-        ([CLEAN, CLEAN, FAILED, FAILED, BLIND, SETTLE], "failed"),
-        ([FAILED, FAILED, BLIND, SETTLE], "failed"),  # 看到失败页就够了
-        ([CLEAN, CLEAN, FAILED, BLIND, SETTLE], "unreadable"),  # 失败页只闪一次也不能算成功
-        ([SETTLE, SETTLE], "unreadable"),  # 在结算页才启动
-        ([BLIND, SETTLE], "unreadable"),
-        ([CLEAN, SETTLE], "unreadable"),  # 只看清一次
-        ([CLEAN, LEAK, BLIND, SETTLE], "unreadable"),  # 最后一刻才出现，只看到一次
-        ([LEAK, LEAK, CLEAN, CLEAN, SETTLE], "unreadable"),  # 自相矛盾
-        ([CLEAN, CLEAN, SETTLE, LEAK, LEAK, BLIND, SETTLE], "failed"),  # 中途误认结算
-        ([LEAK, LEAK, SETTLE, MAP, MAP, CLEAN, CLEAN, SETTLE], "success"),  # 翻篇
-        ([LEAK, LEAK, SETTLE, MAP, MAP, BLIND, SETTLE], "unreadable"),
+        ([CLEAN, BLIND, S3, S3], "success"),
+        ([CLEAN, BLIND, SAVE3, SAVE3], "success"),  # 保存代理弹窗不挡星星
+        ([CLEAN, LEAK, LEAK, BLIND, S2, S2], "failed"),
+        ([FAILED, FAILED, BLIND, S0, S0], "failed"),
+        ([FAILED, FAILED, BLIND, S3, S3], "failed"),  # 看到失败页就够了
+        ([S0, S3, S3], "success"),  # 星星动画：亮完才算
+        ([S3], "unreadable"),  # 只读到一次
+        ([S3, S2], "unreadable"),  # 两次不一样
+        ([SD, SD], "unreadable"),
+        ([S3, S3, CLEAN, BLIND, SD], "unreadable"),  # 中途误认结算
+        ([LEAK, LEAK, S2, S2, MAP, MAP, CLEAN, S3, S3], "success"),  # 翻篇
         ([CLEAN, CLEAN], "unreadable"),  # 还没到结算
     ],
 )
@@ -177,15 +195,11 @@ def test_round_outcome(pages, want):
     assert _outcome(*pages) == want
 
 
-def test_stale_hud_is_unreadable():
+def test_stars_stay_while_on_settle():
     r = RoundTracker()
-    for t, p in ((0.0, CLEAN), (0.3, CLEAN), (3.2, SETTLE), (30.0, SETTLE)):
+    for t, p in ((0.0, CLEAN), (3.2, S3), (3.5, S3), (30.0, S3)):
         r.feed(p, t)
     assert r.outcome() == "success"  # 在结算页停多久都不影响
-    r = RoundTracker()
-    for t, p in ((0.0, CLEAN), (0.3, CLEAN), (3.4, SETTLE)):
-        r.feed(p, t)
-    assert r.outcome() == "unreadable"
 
 
 # ---- 连续两次一致 ---------------------------------------------------------

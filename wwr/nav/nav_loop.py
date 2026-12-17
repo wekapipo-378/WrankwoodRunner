@@ -12,11 +12,9 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from .nav_flow import ENTER, run_flow
+from .nav_flow import BACK, BACK_START, run_flow
 from .nav_policy import Outcome, RoundTracker, Target
-from .scheduler import EXIT_REASON_TEXT
 from .stage_nav import (
-    LeaveBattle,
     NavHands,
     NavResult,
     StartBattle,
@@ -70,6 +68,9 @@ def judge_round(
         return False, "开了「结束后暂停」：轴打完已暂停游戏，交给你手动打"
     if exit_reason is None:
         return False, "这一把没打起来（进图失败或没看到开局帧）"
+    # 用到时再导入：放文件顶部会和 wwr.engine（runtime 引用本文件）绕成循环导入。
+    from wwr.engine.scheduler import EXIT_REASON_TEXT
+
     return False, f"这一把没正常打完：{EXIT_REASON_TEXT.get(exit_reason, exit_reason)}"
 
 
@@ -236,7 +237,7 @@ class NavLoop:
 
     @property
     def tracker(self) -> RoundTracker:
-        """看血线程那份记录；看血线程停了之后才能交给 ``LeaveBattle`` 接着喂。"""
+        """看血线程那份记录。"""
         return self.watcher.tracker
 
     def finish_round(self, exit_reason: str | None) -> bool:
@@ -394,7 +395,6 @@ def back_to_squad(
     target: Target,
     hands: NavHands,
     *,
-    tracker: RoundTracker,
     look: Callable[[], NavPage | None],
     capture: Callable[[], str | None],
     stopped: Callable[[], bool],
@@ -402,19 +402,14 @@ def back_to_squad(
     clock: Callable[[], float] = time.perf_counter,
     sleep: Callable[[float], None] = time.sleep,
 ) -> NavResult:
-    """判出失败之后：离开结算（失败页、结算页各 1 下）→ 进关（目标关、演习各 1 下），
-    认到蓝色演习编队就停，不点开始行动。每页 1 下（结算页最多补 3 下）。
+    """判出失败之后按节点表走：失败页、结算页点空白 → 找目标关 → 详情点演习，
+    认到编队就停，不点开始行动（用户 2026-12-16 定，照 ArknightsAutoOperator）。
 
-    调度器退出、收尾做完、看血线程停了之后才能叫。``tracker`` 是这一把看血的记录，
-    ``LeaveBattle`` 接着用它判成败、决定点不点。
+    调度器退出、收尾做完、看血线程停了之后才能叫。结算页三星返回 ``success``，不点。
     """
-    leave = LeaveBattle(target, hands, tracker=tracker, on_event=on_event)
-    result = _drive(leave, look=look, capture=capture, stopped=stopped, clock=clock, sleep=sleep)
-    if not result.ok or result.code != "on_map":
-        return result
     return run_flow(
-        ENTER,
-        "map",
+        BACK,
+        BACK_START,
         target,
         hands,
         look=look,
@@ -423,30 +418,8 @@ def back_to_squad(
         on_event=on_event,
         clock=clock,
         sleep=sleep,
+        period_s=TRIP_LOOK_S,
     )
-
-
-def _drive(
-    flow: LeaveBattle,
-    *,
-    look: Callable[[], NavPage | None],
-    capture: Callable[[], str | None],
-    stopped: Callable[[], bool],
-    clock: Callable[[], float],
-    sleep: Callable[[float], None],
-) -> NavResult:
-    while True:
-        if stopped():
-            return NavResult(False, "stopped", "自动重开已停")
-        problem = capture()
-        if problem is not None:
-            return NavResult(False, "capture", problem)
-        page = look()
-        if page is not None:
-            result = flow.feed(page, clock())
-            if result is not None:
-                return result
-        sleep(TRIP_LOOK_S)
 
 
 def abandon_battle(
