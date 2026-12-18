@@ -1,0 +1,113 @@
+Wrankwood Runner 第三方来源与许可声明
+=====================================
+
+Wrankwood Runner（WWR）为非官方项目，与鹰角网络无关。
+以下列出开发过程中参考、改写或使用的第三方项目、素材与组件，并向其作者与维护者致谢。
+各项目、代码、素材与字体的权利归其各自作者所有；本项目主体以 MIT 许可发布（见 LICENSE）。
+
+一、参考项目与素材来源
+----------------------
+
+1. Cost-bar Plus（明日方舟费用尺·星空计时版，含 CostBarRulerPlus）
+   使用：费用条记帧、查找技能与撤退按钮、单位面板识别等代码为改写所得
+   链接：https://github.com/wekapipo-378/arknights-cost-bar-ruler-plus
+   其根目录 LICENSE 的 MIT 原文见下方「附录 A」。
+
+2. ArknightsCostBarRuler
+   使用：Cost-bar Plus 所基于的原始项目
+   链接：https://github.com/ZeroAd-06/ArknightsCostBarRuler
+
+3. Arknights Frame Assistant（AFA，GPL-3.0）
+   使用：仅参考暂停判定、暂停中选中单位、过帧操作等思路，未复制其代码与素材
+   链接：https://github.com/CloudTracey/arknights-frame-assistant
+
+4. MaaAssistantArknights（MAA，AGPL-3.0）
+   使用：仅参考关卡识别与导航等思路，未复制其代码与图片
+   链接：https://github.com/MaaAssistantArknights/MaaAssistantArknights
+
+5. PRTS+（prts-plus，AGPL-3.0）
+   使用：仅参考地图格坐标记法（如 D2）等约定，未复制其代码与素材
+   链接：https://github.com/jue-ce-zhe/prts-plus
+
+6. ArknightsGameResource
+   使用：游戏头像、地图、干员表等素材（随发布包提供，也可在「系统」页在线更新）
+   链接：https://github.com/yuanyan3060/ArknightsGameResource
+   上述游戏素材版权归鹰角网络所有。
+
+二、关于 Cost-bar Plus 随附的第三方许可
+---------------------------------------
+Cost-bar Plus 仓库的 LICENSES/ 目录包含 Bender 字体（SIL OFL 1.1）、
+Google Material Symbols（Apache-2.0）、minicap（Apache-2.0）及
+MuMu / 雷电模拟器适配参考实现（LGPL-3.0）的许可原文。
+本项目未使用或分发上述组件，因此未在本文件中附上其许可原文。
+
+三、字体
+--------
+WebUI 使用以下字体，离线随包提供；许可原文位于发布包的 web/dist/fonts/ 目录。
+
+  Playfair Display   SIL Open Font License 1.1   LICENSE-playfair-display.txt
+  Noto Serif SC      SIL Open Font License 1.1   LICENSE-noto-serif-sc.txt
+  IBM Plex Mono      SIL Open Font License 1.1   LICENSE-ibm-plex-mono.txt
+  Special Elite      Apache License 2.0           LICENSE-special-elite.txt
+
+四、运行与构建依赖
+------------------
+后端：Python、FastAPI、Uvicorn、Pydantic、NumPy、OpenCV、Pillow、pywin32、
+      windows-capture、WinRT、websockets
+前端：Vue 3、Vite、Tailwind CSS、Lucide、TypeScript
+打包：PyInstaller
+以上组件按各自的开源许可发布，权利归各自作者所有。
+
+五、附录 A：CostBarRulerPlus LICENSE 原文
+-----------------------------------------
+
+MIT License
+
+Copyright (c) 2025 Z_06
+Copyright (c) 2026 威猛先生 (https://github.com/wekapipo-378)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+六、附录 B：Cost-bar Plus v1.0.0 MIT 许可原文
+---------------------------------------------
+
+wwr/perception/unit_panel.py 改写自 Cost-bar Plus v1.0.0（明日方舟费用尺·星空计时版，馋老呸、基维鸡尾酒）
+source/Vision.cs 中找撤退图标、技能按钮、READY / STOP 的部分。该发行包以下述 MIT 许可发布：
+
+MIT License
+
+Copyright (c) 2025 Z_06
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

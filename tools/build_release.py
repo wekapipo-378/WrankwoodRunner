@@ -160,6 +160,10 @@ def assemble(out: Path, with_resources: bool, app: Path) -> None:
     if readme_src.exists():
         shutil.copy2(readme_src, app / README)
 
+    notices_src = ROOT / "THIRD_PARTY_NOTICES.txt"
+    if notices_src.exists():
+        shutil.copy2(notices_src, app / notices_src.name)
+
     axes = app / "axes"
     axes.mkdir(exist_ok=True)
 
