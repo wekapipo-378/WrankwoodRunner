@@ -24,6 +24,7 @@ axes/~$*
 
 # Local internal notes & third-party references
 AGENTS.md
+CLAUDE.md
 HANDOFF.md
 TEST_CHECKLIST.md
 WAA_PROGRESS.md
@@ -32,3 +33,21 @@ reference/
 references/
 archive/
 WrankwoodAssistantArknights/
+
+# Secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# IDE / AI assistant local config
+.vscode/
+.idea/
+.codebuddy/
+.claude/
+
+# Logs
+*.log
+
+# Frontend redesign drafts (local design canvas exports)
+docs/frontend_redesign.md
+docs/frontend_redesign/
