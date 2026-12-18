@@ -136,10 +136,24 @@ def test_frame_overlay_config_roundtrip(tmp_path) -> None:
 def test_frame_overlay_lines_respect_switches() -> None:
     from wwr.ui.frame_overlay import FrameOverlayConfig, format_lines
 
-    state = {"frame": 120, "phase": "步进中", "speed_m": 2.0, "bullet": True, "log": "点演习"}
+    state = {"frame": 120, "log": "点演习"}
     on = format_lines(FrameOverlayConfig(), state)
-    assert on[0].startswith("120") and "步进中" in on[1] and on[2] == "子弹时间" and on[3] == "点演习"
+    assert on[0].startswith("120") and on[-1] == "点演习"
+    off = format_lines(FrameOverlayConfig(show_frame=False, show_time=False, show_log=False), state)
+    assert off == []
+
+def test_frame_overlay_time_switch_and_format() -> None:
+    from wwr.ui.frame_overlay import FrameOverlayConfig, format_lines, format_timecode
+
+    assert format_timecode(0) == "00:00:00"
+    assert format_timecode(45) == "00:01:15"
+    assert format_timecode(1800) == "01:00:00"
+    assert format_timecode(None) == ""
+    state = {"frame": 45, "timecode": format_timecode(45)}
+    on = format_lines(FrameOverlayConfig(), state)
+    assert on[0] == "45 帧" and on[1] == "00:01:15"
     off = format_lines(
-        FrameOverlayConfig(show_phase=False, show_speed=False, show_log=False), state
+        FrameOverlayConfig(show_frame=False, show_time=False, show_log=False),
+        state,
     )
-    assert len(off) == 1
+    assert off == []

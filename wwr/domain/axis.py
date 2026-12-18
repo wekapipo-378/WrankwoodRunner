@@ -71,7 +71,7 @@ class EntryPauseConfig(BaseModel):
 
 class AxisSettings(BaseModel):
     cost_rates: list[float] = Field(default_factory=lambda: [100.0])
-    clock_mode: ClockMode = "cost_bar"
+    clock_mode: ClockMode = "hybrid"
     default_2x: bool = False
     start_pause: bool = False
     end_pause: bool = True

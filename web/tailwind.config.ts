@@ -5,55 +5,42 @@ export default {
   theme: {
     extend: {
       colors: {
-        paper: {
-          bg: '#eef3f1',
-          card: '#ffffff',
-          subtle: '#f7faf9',
-          line: '#e2eae7',
+        velvet: {
+          bg: '#0D0A0E',
+          card: '#120D14',
+          card2: '#17111A',
+          line: '#3A2A30',
+          soft: '#2A1F25',
         },
         ink: {
-          DEFAULT: '#33424a',
-          muted: '#8ba09b',
+          DEFAULT: '#EDE6E3',
+          muted: '#9C8F93',
+          dim: '#8A7A80',
         },
-        accent: {
-          DEFAULT: '#4fb3a0',
-          deep: '#2e8f7e',
-          soft: '#e3f4f0',
+        velvetred: {
+          DEFAULT: '#E0435F',
+          deep: '#5A2230',
+          bg: '#2A1218',
         },
-        amberish: {
-          DEFAULT: '#d9a441',
-          soft: '#faf0db',
+        tealish: {
+          DEFAULT: '#5FB3BF',
+          bg: '#173036',
         },
-        slateblue: {
-          DEFAULT: '#6b93b8',
-          soft: '#e8f0f7',
+        goldish: {
+          DEFAULT: '#E8B54A',
+          bg: '#2A2119',
         },
-        softred: {
-          DEFAULT: '#c96f6f',
-          soft: '#f9e9e9',
-        },
+        btnline: '#6A5058',
       },
       boxShadow: {
-        card: '0 2px 10px rgba(51, 66, 74, 0.06)',
-        popover: '0 8px 24px rgba(51, 66, 74, 0.10)',
+        popover: '0 8px 24px rgba(0, 0, 0, 0.45)',
       },
       fontFamily: {
-        mono: [
-          'JetBrains Mono',
-          'Cascadia Code',
-          'Consolas',
-          'ui-monospace',
-          'SFMono-Regular',
-          'monospace',
-        ],
-        sans: [
-          'Microsoft YaHei',
-          'PingFang SC',
-          'Inter',
-          'system-ui',
-          '-apple-system',
-          'sans-serif',
-        ],
+        mono: ['IBM Plex Mono', 'Consolas', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: ['Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', 'system-ui', 'sans-serif'],
+        serif: ['Noto Serif SC', 'Songti SC', 'SimSun', 'serif'],
+        display: ['Playfair Display', 'Georgia', 'serif'],
+        tw: ['Special Elite', 'Courier New', 'monospace'],
       },
     },
   },

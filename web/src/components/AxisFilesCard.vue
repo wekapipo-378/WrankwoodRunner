@@ -119,21 +119,17 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-4">
-    <div>
-      <h3 class="text-[15px] font-semibold text-[#33424a]">轴文件与导入导出</h3>
-      <p class="text-[12px] text-[#8ba09b] mt-0.5">
-        点击列表直接打开本地轴，或新建空白轴、保存 JSON
-      </p>
-    </div>
-
-    <!-- Clickable Local Axis File List (Zero 2-step select!) -->
-    <div class="space-y-1.5">
-      <div class="flex items-center justify-between text-[12px] text-[#8ba09b]">
-        <span>本地轴文件（点击即打开）</span>
+  <div class="flex flex-wrap gap-5 items-start">
+    <!-- 本地轴列表 -->
+    <section aria-label="本地轴文件" class="velvet-card flex-[999_1_560px] min-w-0 flex flex-col">
+      <div class="flex flex-wrap justify-between items-baseline gap-2 px-4 pt-3.5 pb-2.5">
+        <h2 class="m-0 flex items-baseline gap-2.5">
+          <span class="serif text-[20px] leading-none">本地轴文件</span>
+          <span class="display italic font-bold text-[16px] text-[#9C8F93]">axes/</span>
+        </h2>
         <button
           type="button"
-          class="btn-ghost py-0.5 px-1.5 text-[12px]"
+          class="btn-soft text-[13px] px-3 min-h-[32px]"
           :disabled="loading"
           @click="refreshFiles"
         >
@@ -143,107 +139,103 @@ onMounted(() => {
 
       <div
         v-if="files.length === 0"
-        class="rounded-xl bg-[#f7faf9] py-6 px-4 text-center text-[12.5px] text-[#8ba09b]"
+        class="py-8 px-4 text-center text-[12.5px] text-[#9C8F93] border-t border-[#3A2A30]"
       >
-        {{ loading ? '正在扫描 axes/ 目录...' : '暂无本地轴文件，可在下方新建或导入' }}
+        {{ loading ? '正在扫描 axes/ 目录...' : '暂无本地轴文件，可在右侧新建或导入' }}
       </div>
 
-      <div
-        v-else
-        class="rounded-xl border border-[#e2eae7] divide-y divide-[#e2eae7] max-h-[220px] overflow-y-auto"
-      >
-        <button
-          v-for="item in files"
-          :key="item.path"
-          type="button"
-          class="group w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors border-0 cursor-pointer disabled:opacity-50"
-          :class="
-            isCurrentFile(item)
-              ? 'bg-[#e3f4f0]/55 hover:bg-[#e3f4f0]/80'
-              : 'bg-white hover:bg-[#f4f8f7]'
-          "
-          :disabled="working"
-          @click="onOpenFile(item)"
-        >
-          <div class="flex items-baseline gap-2.5 min-w-0">
-            <span
-              v-if="isCurrentFile(item)"
-              class="w-1.5 h-1.5 rounded-full bg-[#4fb3a0] shrink-0 self-center"
-              title="当前正在编辑"
-            />
-            <span class="text-[13.5px] font-medium text-[#33424a] truncate">
-              {{ stripAxisExtension(item.name) }}
-            </span>
-            <span class="text-[11.5px] text-[#8ba09b] shrink-0">
-              {{ fileFormatLabel(item) }}
-            </span>
-          </div>
-
-          <div class="flex items-center gap-3 shrink-0 text-[12px] text-[#8ba09b] tabular">
-            <span class="hidden sm:inline font-mono">
-              {{ formatBytes(item.size) }} · {{ formatFileTime(item.mtime) }}
-            </span>
-            <span
-              class="text-[12.5px] font-medium transition-colors"
-              :class="
-                openingPath === item.path
-                  ? 'text-[#2e8f7e]'
-                  : 'text-[#8ba09b] group-hover:text-[#2e8f7e]'
-              "
+      <div v-else class="overflow-x-auto border-t border-[#3A2A30]">
+        <table class="t">
+          <thead>
+            <tr>
+              <th scope="col" class="!w-[46%]">轴</th>
+              <th scope="col">格式</th>
+              <th scope="col">大小</th>
+              <th scope="col">修改时间</th>
+              <th scope="col" />
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in files"
+              :key="item.path"
+              class="cursor-pointer transition-colors"
+              :class="isCurrentFile(item) ? 'bg-[#1E1520]' : 'hover:bg-[#1A1219]'"
+              :style="isCurrentFile(item) ? { boxShadow: 'inset 3px 0 0 #E0435F' } : undefined"
+              @click="onOpenFile(item)"
             >
-              {{ openingPath === item.path ? '打开中...' : '打开' }}
-            </span>
-          </div>
+              <th scope="row" class="!font-medium">
+                <span class="flex items-center gap-2.5 min-w-0">
+                  <span class="truncate">{{ stripAxisExtension(item.name) }}</span>
+                  <span
+                    v-if="isCurrentFile(item)"
+                    class="tw text-[11px] px-1.5 py-px border border-[#E0435F] text-[#E0435F] shrink-0"
+                  >编辑中</span>
+                </span>
+              </th>
+              <td class="num text-[#9C8F93]">{{ fileFormatLabel(item) }}</td>
+              <td class="num text-[#9C8F93]">{{ formatBytes(item.size) }}</td>
+              <td class="num text-[#9C8F93]">{{ formatFileTime(item.mtime) }}</td>
+              <td class="text-[12.5px] text-[#5FB3BF] whitespace-nowrap">
+                {{ openingPath === item.path ? '打开中...' : '打开' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 保存当前轴 -->
+      <div class="border-t border-dashed border-[#33252B] px-4 py-3.5 flex flex-wrap items-center gap-2">
+        <div class="flex flex-1 min-w-[220px] items-center bg-[#0D0A0E] border border-[#4C3A41] focus-within:border-[#E0435F] px-2.5">
+          <input
+            v-model="saveFilename"
+            type="text"
+            class="flex-1 min-w-0 bg-transparent border-0 outline-none py-2 text-[13px] text-[#EDE6E3] placeholder:text-[#6f5e63]"
+            :placeholder="axis.meta.name || '如：1-7_稳定刷土'"
+            @keyup.enter="onSaveAs"
+          />
+          <span class="num text-[12px] text-[#8A7A80] select-none shrink-0">.json</span>
+        </div>
+        <button type="button" class="btn-soft text-[13px] shrink-0" :disabled="working" @click="onSaveAs">
+          保存 JSON
         </button>
       </div>
-    </div>
+    </section>
 
-    <!-- New Axis + Save JSON (Pure filename only!) -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-[#e2eae7]">
-      <div class="space-y-1.5">
-        <div class="text-[12px] text-[#8ba09b]">新建空白轴</div>
-        <div class="flex items-center gap-2">
+    <!-- 新建空白轴 -->
+    <section aria-label="新建空白轴" class="velvet-card-2 flex-[1_1_300px] min-w-0 flex flex-col">
+      <div class="slate" />
+      <div class="p-[18px] flex flex-col gap-3.5">
+        <h2 class="m-0 serif text-[20px] leading-none">新建空白轴</h2>
+        <label class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93]">
+          轴名称
           <input
             v-model="newName"
             type="text"
-            class="paper-input flex-1 min-w-0"
+            class="min-h-[42px] px-3 bg-[#0D0A0E] border border-[#4C3A41] text-[#EDE6E3] text-[15px] outline-none focus:border-[#E0435F]"
             placeholder="轴名称"
             @keyup.enter="onCreateNew"
           />
+        </label>
+        <label class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93]">
+          关卡代号
           <input
             v-model="newStage"
             type="text"
-            class="paper-input w-24 font-mono uppercase"
-            placeholder="关卡 1-7"
+            class="num min-h-[42px] px-3 bg-[#0D0A0E] border border-[#4C3A41] text-[#EDE6E3] text-[15px] outline-none focus:border-[#E0435F]"
+            placeholder="如 1-7"
             @keyup.enter="onCreateNew"
           />
-          <button type="button" class="btn-soft shrink-0" :disabled="working" @click="onCreateNew">
-            新建
-          </button>
-        </div>
+        </label>
+        <button
+          type="button"
+          class="min-h-[48px] bg-[#E0435F] text-[#0D0A0E] border-0 font-bold text-[15px] tracking-[0.1em] cursor-pointer hover:bg-[#ec5a73] transition-colors disabled:opacity-45"
+          :disabled="working"
+          @click="onCreateNew"
+        >
+          新建
+        </button>
       </div>
-
-      <div class="space-y-1.5">
-        <div class="text-[12px] text-[#8ba09b]">保存当前轴（自动存入 axes/ 目录）</div>
-        <div class="flex items-center gap-2">
-          <div
-            class="flex-1 min-w-0 flex items-center bg-[#fbfdfd] border-[1.5px] border-[#e2eae7] focus-within:border-[#4fb3a0] focus-within:bg-white rounded-[9px] px-2.5 transition-colors"
-          >
-            <input
-              v-model="saveFilename"
-              type="text"
-              class="flex-1 min-w-0 bg-transparent border-0 outline-none py-[7px] text-[13px] text-[#33424a] placeholder:text-[#aabbb6]"
-              :placeholder="axis.meta.name || '如：1-7_稳定刷土'"
-              @keyup.enter="onSaveAs"
-            />
-            <span class="text-[12px] font-mono text-[#9cb0aa] select-none shrink-0">.json</span>
-          </div>
-          <button type="button" class="btn-soft shrink-0" :disabled="working" @click="onSaveAs">
-            保存 JSON
-          </button>
-        </div>
-      </div>
-    </div>
-
-  </section>
+    </section>
+  </div>
 </template>

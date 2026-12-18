@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ExecuteStatusCard from './components/ExecuteStatusCard.vue'
+import TimelinePanel from './components/TimelinePanel.vue'
 import UsageGuideCard from './components/UsageGuideCard.vue'
 import AxisEditorPanel from './components/AxisEditorPanel.vue'
 import TacticalMapCanvas from './components/TacticalMapCanvas.vue'
@@ -21,22 +22,41 @@ import {
   useWwrStore,
 } from './stores/wwrStore'
 
-type TabId = 'execute' | 'axis' | 'settings'
+type PageId = 'run' | 'library' | 'axis' | 'system'
 
-const activeTab = ref<TabId>('execute')
-const showMap = ref(false)
+const page = ref<PageId>('run')
 
-const { health, wsStatus, busy, dirty, syncPending, runtime, toasts } = useWwrStore()
+const { health, wsStatus, busy, dirty, syncPending, runtime, axis, toasts } = useWwrStore()
+
+const NAV: Array<{ id: PageId; key: string; label: string }> = [
+  { id: 'run', key: 'A', label: '执行' },
+  { id: 'library', key: 'B', label: '轴库' },
+  { id: 'axis', key: 'C', label: '轴设置' },
+  { id: 'system', key: 'D', label: '系统' },
+]
 
 const wsIndicator = computed(() => {
   if (wsStatus.value === 'open') {
-    return { label: '服务在线', dot: 'bg-[#4fb3a0]', text: 'text-[#33424a]' }
+    return { label: '服务在线', dot: 'bg-[#5FB3BF]', text: 'text-[#EDE6E3]' }
   }
   if (wsStatus.value === 'connecting') {
-    return { label: '连接中', dot: 'bg-[#d9a441]', text: 'text-[#8ba09b]' }
+    return { label: '连接中', dot: 'bg-[#E8B54A]', text: 'text-[#9C8F93]' }
   }
-  return { label: '已断开', dot: 'bg-[#c96f6f]', text: 'text-[#c96f6f]' }
+  return { label: '已断开', dot: 'bg-[#E0435F]', text: 'text-[#E0435F]' }
 })
+
+const stamp = computed(() => {
+  if (runtime.recording) return { text: '● 录轴中', color: '#E0435F' }
+  if (runtime.running && runtime.manual_paused) return { text: '‖ 已暂停', color: '#E8B54A' }
+  if (runtime.running) return { text: '● 执行中', color: '#E0435F' }
+  if (runtime.clock.in_battle) return { text: '● 战内观测', color: '#5FB3BF' }
+  return { text: '待机', color: '#9C8F93' }
+})
+
+function goStartFrom(): void {
+  page.value = 'system'
+  void nextTick(() => window.scrollTo({ top: 0 }))
+}
 
 function onKeyDown(ev: KeyboardEvent): void {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
@@ -45,29 +65,29 @@ function onKeyDown(ev: KeyboardEvent): void {
   }
 }
 
-function toastTextClass(level: 'info' | 'success' | 'warn' | 'error'): string {
+function toastBorderClass(level: 'info' | 'success' | 'warn' | 'error'): string {
   switch (level) {
     case 'success':
-      return 'text-[#2e8f7e]'
+      return 'border-[#2B464C] text-[#5FB3BF]'
     case 'warn':
-      return 'text-[#b58325]'
+      return 'border-[#4A3C20] text-[#E8B54A]'
     case 'error':
-      return 'text-[#c96f6f]'
+      return 'border-[#5A2230] text-[#E0435F]'
     default:
-      return 'text-[#33424a]'
+      return 'border-[#3A2A30] text-[#EDE6E3]'
   }
 }
 
 function toastDotClass(level: 'info' | 'success' | 'warn' | 'error'): string {
   switch (level) {
     case 'success':
-      return 'bg-[#4fb3a0]'
+      return 'bg-[#5FB3BF]'
     case 'warn':
-      return 'bg-[#d9a441]'
+      return 'bg-[#E8B54A]'
     case 'error':
-      return 'bg-[#c96f6f]'
+      return 'bg-[#E0435F]'
     default:
-      return 'bg-[#6b93b8]'
+      return 'bg-[#9C8F93]'
   }
 }
 
@@ -83,136 +103,152 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#eef3f1] text-[#33424a] px-4 py-6 pb-16">
-    <div class="max-w-[1080px] mx-auto space-y-3.5">
-      <!-- Minimalist Header Card -->
-      <header class="paper-card px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-baseline gap-2.5">
-          <h1 class="text-[21px] font-semibold tracking-[1px] text-[#33424a] leading-none">WrankwoodRunner</h1>
+  <div class="min-h-screen bg-[#0D0A0E] text-[#EDE6E3] flex flex-col">
+    <!-- 顶栏 -->
+    <header class="flex flex-wrap items-center gap-x-6 gap-y-3 px-6 py-3.5 border-b border-[#3A2A30]">
+      <div class="flex items-center gap-3.5">
+        <img
+          src="/logo.png"
+          alt="WrankwoodRunner"
+          class="w-10 h-10 object-cover border border-[#3A2A30] select-none"
+        />
+        <div class="flex flex-col gap-0.5">
+          <span class="display font-black text-[22px] tracking-[0.02em] leading-none">WrankwoodRunner</span>
+          <span class="tw text-[12px] tracking-[0.14em] text-[#5FB3BF]">WWR · 0.2.0 · 帧级轴执行器</span>
         </div>
+      </div>
 
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px]">
-          <!-- Pure text + 6px status dots (zero capsules, zero borders) -->
-          <span class="inline-flex items-center gap-1.5" :class="wsIndicator.text">
-            <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="wsIndicator.dot" />
-            <span>{{ wsIndicator.label }}</span>
-          </span>
+      <div class="flex-1" />
 
-          <span
-            class="inline-flex items-center gap-1.5"
-            :class="runtime.game_window_found ? 'text-[#33424a]' : 'text-[#8ba09b]'"
-          >
-            <span
-              class="w-1.5 h-1.5 rounded-full shrink-0"
-              :class="runtime.game_window_found ? 'bg-[#4fb3a0]' : 'bg-[#c5d2ce]'"
-            />
-            <span>{{ runtime.game_window_found ? '游戏窗口已连' : '未见游戏窗口' }}</span>
-          </span>
+      <div class="flex flex-wrap items-center gap-2 text-[13px]">
+        <span class="flex items-center gap-2 px-3 py-[7px] border border-[#3A2A30]" :class="wsIndicator.text">
+          <span class="dot" :class="wsIndicator.dot" />
+          <span>{{ wsIndicator.label }}</span>
+        </span>
 
-          <span
-            v-if="health"
-            class="inline-flex items-center gap-1.5"
-            :class="health.admin ? 'text-[#33424a]' : 'text-[#b58325]'"
-            :title="health.admin ? '后端已以管理员权限运行（支持触控注入）' : '当前为普通权限，触控注入可能被系统拦截'"
-          >
-            <span
-              class="w-1.5 h-1.5 rounded-full shrink-0"
-              :class="health.admin ? 'bg-[#4fb3a0]' : 'bg-[#d9a441]'"
-            />
-            <span>{{ health.admin ? '管理员' : '非管理员' }}</span>
-          </span>
-
-          <span class="text-[#d6e0dc] select-none">|</span>
-
-          <!-- Quick light-text actions -->
-          <button
-            type="button"
-            class="bg-transparent border-0 p-0 text-[13px] text-[#537a9e] hover:text-[#2e8f7e] transition-colors cursor-pointer"
-            @click="activeTab = 'axis'"
-          >
-            打开轴
-          </button>
-
-          <button
-            type="button"
-            class="bg-transparent border-0 p-0 text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 inline-flex items-center gap-1"
-            :class="dirty ? 'text-[#2e8f7e]' : 'text-[#33424a] hover:text-[#2e8f7e]'"
-            :disabled="busy"
-            title="保存当前轴 (Ctrl+S)"
-            @click="saveCurrentAxis()"
-          >
-            <span v-if="dirty" class="w-1.5 h-1.5 rounded-full bg-[#d9a441]" />
-            <span>{{ syncPending ? '同步中' : '保存' }}</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- 3 Main Tabs (jizhouben aesthetic) -->
-      <nav class="flex gap-2">
-        <button
-          v-for="tab in [
-            { id: 'execute' as TabId, label: '打轴执行' },
-            { id: 'axis' as TabId, label: '轴与导入' },
-            { id: 'settings' as TabId, label: '设置' },
-          ]"
-          :key="tab.id"
-          type="button"
-          class="flex-1 rounded-[10px] py-2.5 px-4 text-[14px] font-semibold transition-all cursor-pointer border-[1.5px] outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4fb3a0]/35"
-          :class="
-            activeTab === tab.id
-              ? 'bg-[#e3f4f0] text-[#2e8f7e] border-[#4fb3a0]'
-              : 'bg-white text-[#8ba09b] border-[#e2eae7] hover:text-[#33424a]'
-          "
-          @click="activeTab = tab.id"
+        <span
+          class="flex items-center gap-2 px-3 py-[7px] border border-[#3A2A30]"
+          :class="runtime.game_window_found ? 'text-[#EDE6E3]' : 'text-[#9C8F93]'"
         >
-          {{ tab.label }}
+          <span class="dot" :class="runtime.game_window_found ? 'bg-[#5FB3BF]' : 'bg-[#4A3940]'" />
+          <span>{{ runtime.game_window_found ? '游戏窗口已连' : '未见游戏窗口' }}</span>
+        </span>
+
+        <span
+          v-if="health"
+          class="flex items-center gap-2 px-3 py-[7px] border border-[#3A2A30]"
+          :class="health.admin ? 'text-[#EDE6E3]' : 'text-[#E8B54A]'"
+          :title="health.admin ? '后端已以管理员权限运行（支持触控注入）' : '当前为普通权限，触控注入可能被系统拦截'"
+        >
+          <span class="dot" :class="health.admin ? 'bg-[#5FB3BF]' : 'bg-[#E8B54A]'" />
+          <span>{{ health.admin ? '管理员' : '非管理员' }}</span>
+        </span>
+
+        <button
+          type="button"
+          class="min-h-[36px] px-3.5 flex items-center gap-2 bg-transparent border border-[#6A5058] text-[#EDE6E3] text-[13px] cursor-pointer hover:bg-[#1E1520] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+          :disabled="busy"
+          title="保存当前轴"
+          @click="saveCurrentAxis()"
+        >
+          <span v-if="dirty" class="dot bg-[#E8B54A]" />
+          <span>{{ syncPending ? '同步中' : '保存' }}</span>
         </button>
+
+        <span class="stamp" :style="{ color: stamp.color }">{{ stamp.text }}</span>
+      </div>
+    </header>
+
+    <div class="flex-1 flex flex-wrap items-stretch">
+      <!-- 左侧导航 -->
+      <nav
+        aria-label="功能"
+        class="flex-[1_1_200px] max-w-[220px] border-r border-[#3A2A30] px-3 py-[18px] flex flex-col gap-0.5"
+      >
+        <button
+          v-for="n in NAV"
+          :key="n.id"
+          type="button"
+          class="flex items-center gap-3.5 min-h-[52px] px-3 text-left border-0 border-l-[3px] cursor-pointer transition-colors"
+          :class="
+            page === n.id
+              ? 'bg-[#1E1520] border-l-[#E0435F]'
+              : 'bg-transparent border-l-transparent hover:bg-[#151017]'
+          "
+          :aria-current="page === n.id ? 'page' : undefined"
+          @click="page = n.id"
+        >
+          <span class="tw w-3.5 text-[13px]" :class="page === n.id ? 'text-[#E0435F]' : 'text-[#5FB3BF]'">
+            {{ n.key }}
+          </span>
+          <span class="text-[15px] leading-tight">{{ n.label }}</span>
+        </button>
+
+        <div class="tw mt-auto pt-3.5 px-3 pb-0.5 border-t border-dashed border-[#3A2A30] text-[12px] leading-[1.9] text-[#9C8F93]">
+          <div>当前轴</div>
+          <div class="text-[#EDE6E3] !font-sans text-[13px] truncate">{{ axis.meta.name || '未命名轴' }}</div>
+          <div>
+            {{ axis.actions.length }} 个动作<template v-if="axis.meta.stage_code"> · {{ axis.meta.stage_code }}</template>
+          </div>
+        </div>
       </nav>
 
-      <!-- Tab 1: 打轴执行 -->
-      <div v-if="activeTab === 'execute'" class="space-y-3.5">
-        <ExecuteStatusCard :show-map="showMap" @toggle-map="showMap = !showMap" />
+      <!-- 主区 -->
+      <main class="flex-[999_1_640px] min-w-0 px-6 pt-4 pb-6 flex flex-col gap-4">
+        <!-- A 执行 -->
+        <template v-if="page === 'run'">
+          <ExecuteStatusCard @start-from="goStartFrom" />
+          <TimelinePanel />
+          <div class="flex flex-wrap gap-4 items-start min-w-0">
+            <AxisEditorPanel class="flex-[999_1_380px] min-w-0" />
+            <TacticalMapCanvas class="flex-[1_1_300px] min-w-0" />
+          </div>
+          <EventLogStream />
+          <UsageGuideCard />
+        </template>
 
-        <div
-          v-if="showMap"
-          class="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-3.5 items-start"
-        >
-          <AxisEditorPanel class="min-w-0 order-2 lg:order-1" />
-          <TacticalMapCanvas class="order-1 lg:order-2 lg:sticky lg:top-4" />
+        <!-- B 轴库 -->
+        <div v-else-if="page === 'library'" class="max-w-[960px] w-full flex flex-col gap-5">
+          <div class="flex flex-col gap-1">
+            <h1 class="serif text-[32px] leading-tight m-0">轴库</h1>
+          </div>
+          <AxisFilesCard @loaded="page = 'run'" />
+          <AiImportCard @loaded="page = 'run'" />
         </div>
-        <AxisEditorPanel v-else />
 
-        <EventLogStream />
-        <UsageGuideCard />
-      </div>
+        <!-- C 轴设置 -->
+        <div v-else-if="page === 'axis'" class="max-w-[960px] w-full flex flex-col gap-5">
+          <AxisSettingsCard />
+          <AutoRestartCard />
+        </div>
 
-      <!-- Tab 2: 轴与导入 (仅管轴文件、新建、保存与导入导出) -->
-      <div v-else-if="activeTab === 'axis'" class="space-y-3.5">
-        <AxisFilesCard @loaded="activeTab = 'execute'" />
-        <AiImportCard @loaded="activeTab = 'execute'" />
-      </div>
-
-      <!-- Tab 3: 设置 (轴参数、校准绑卡、数据与环境维护) -->
-      <div v-else class="space-y-3.5">
-        <AxisSettingsCard />
-        <AutoRestartCard />
-        <ForegroundCard />
-        <FrameOverlayCard />
-        <CalibrateAndBindCard @started="activeTab = 'execute'" />
-        <SystemTabPanel />
-      </div>
+        <!-- D 系统 -->
+        <div v-else class="max-w-[960px] w-full flex flex-col gap-5">
+          <CalibrateAndBindCard @started="page = 'run'" />
+          <section class="velvet-card flex flex-col">
+            <div class="px-[18px] pt-4 pb-2.5 flex flex-col gap-0.5">
+              <h1 class="serif text-[30px] leading-tight m-0">系统</h1>
+            </div>
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] border-t border-[#3A2A30]">
+              <ForegroundCard />
+              <FrameOverlayCard />
+              <SystemTabPanel />
+            </div>
+          </section>
+        </div>
+      </main>
     </div>
 
-    <!-- Minimalist Floating Toasts -->
+    <!-- 浮动提示 -->
     <div class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none">
       <div
         v-for="t in toasts"
         :key="t.id"
-        class="pointer-events-auto bg-white rounded-[10px] shadow-popover px-4 py-2 text-[13px] flex items-center gap-2 max-w-md cursor-pointer"
-        :class="toastTextClass(t.level)"
+        class="pointer-events-auto bg-[#17111A] border shadow-popover px-4 py-2 text-[13px] flex items-center gap-2 max-w-md cursor-pointer"
+        :class="toastBorderClass(t.level)"
         @click="dismissToast(t.id)"
       >
-        <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="toastDotClass(t.level)" />
+        <span class="dot shrink-0" :class="toastDotClass(t.level)" />
         <span class="leading-snug break-all">{{ t.message }}</span>
       </div>
     </div>

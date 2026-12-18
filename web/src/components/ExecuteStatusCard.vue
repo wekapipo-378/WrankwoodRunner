@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Map as MapIcon } from 'lucide-vue-next'
 import {
   runMark,
   runStart,
@@ -10,15 +9,11 @@ import {
   toggleRecording,
   useWwrStore,
 } from '../stores/wwrStore'
-import { CLOCK_MODE_OPTIONS, frameToTimecode } from '../utils/format'
+import { actionKindLabel, CLOCK_MODE_OPTIONS, frameToTimecode } from '../utils/format'
 import type { ClockMode } from '../types/wwr'
 
-defineProps<{
-  showMap: boolean
-}>()
-
 const emit = defineEmits<{
-  toggleMap: []
+  startFrom: []
 }>()
 
 const { busy, runtime, axis } = useWwrStore()
@@ -28,13 +23,6 @@ const RECORDING_ENABLED = true
 
 const timecode = computed(() => frameToTimecode(runtime.clock.frame))
 
-const phaseText = computed(() => {
-  const p = runtime.clock.phase
-  const c = runtime.clock.cycle_len
-  if (p == null) return '--'
-  return c != null ? `${p}/${c}` : String(p)
-})
-
 const speedLabel = computed(() => {
   if (runtime.hud.bullet || runtime.clock.bullet) return '子弹时间'
   const m = runtime.hud.speed_m || runtime.clock.speed_m || 1
@@ -43,169 +31,200 @@ const speedLabel = computed(() => {
 
 const isBullet = computed(() => Boolean(runtime.hud.bullet || runtime.clock.bullet))
 
-const runStatus = computed(() => {
-  if (runtime.running && runtime.manual_paused) {
-    return { text: '已暂停', dot: 'bg-[#d9a441]', textCls: 'text-[#b58325]' }
-  }
-  if (runtime.running) {
-    const head = runtime.round != null ? `第 ${runtime.round} 把` : '运行中'
-    const label =
-      runtime.phase && runtime.phase !== 'idle' ? `${head} · ${runtime.phase}` : head
-    return { text: label, dot: 'bg-[#4fb3a0] animate-pulse', textCls: 'text-[#2e8f7e]' }
-  }
-  if (runtime.recording) {
-    const label =
-      runtime.recorded_count > 0 ? `录轴中 · ${runtime.recorded_count} 步` : '录轴中'
-    return { text: label, dot: 'bg-[#c96f6f] animate-pulse', textCls: 'text-[#c96f6f]' }
-  }
-  if (runtime.clock.in_battle) {
-    return { text: '战内观测', dot: 'bg-[#4fb3a0]', textCls: 'text-[#2e8f7e]' }
-  }
-  return { text: '待命', dot: 'bg-[#c2d0cc]', textCls: 'text-[#8ba09b]' }
+const rateText = computed(() => {
+  const r = runtime.clock.rate_percent
+  return r == null ? '--' : `${r}%`
 })
 
-const activeUnitName = computed(() => runtime.ocr.name || runtime.selected_unit || '')
+// 费用条周期进度（phase / cycle_len）
+const barRatio = computed<number | null>(() => {
+  const p = runtime.clock.phase
+  const c = runtime.clock.cycle_len
+  if (p == null || c == null || c <= 0) return null
+  return Math.max(0, Math.min(1, p / c))
+})
 
-const hasUnitStats = computed(() => {
-  const o = runtime.ocr
+const barPct = computed(() => (barRatio.value == null ? '0%' : `${Math.round(barRatio.value * 100)}%`))
+const barText = computed(() => (barRatio.value == null ? '--' : barRatio.value.toFixed(2)))
+
+const actions = computed(() => axis.value.actions)
+
+const nextAction = computed(() => {
+  const list = actions.value
+  if (list.length === 0) return null
+  if (runtime.current_action_id) {
+    const cur = list.find((a) => a.id === runtime.current_action_id)
+    if (cur) return cur
+  }
   return (
-    o.attack != null ||
-    o.defense != null ||
-    o.resist != null ||
-    o.block != null
+    list.find(
+      (a) =>
+        a.enabled &&
+        !['ok', 'failed', 'skipped'].includes(runtime.results[a.id]?.status ?? 'pending'),
+    ) ?? null
   )
 })
 
-const hpPercent = computed(() => {
-  const cur = runtime.ocr.hp_cur
-  const max = runtime.ocr.hp_max
-  if (cur == null || max == null || max <= 0) return null
-  return Math.max(0, Math.min(100, Math.round((cur / max) * 100)))
+const nextIndex = computed(() => {
+  const a = nextAction.value
+  if (!a) return actions.value.length
+  return actions.value.findIndex((x) => x.id === a.id) + 1
 })
 
-const hpBarColor = computed(() => {
-  const p = hpPercent.value
-  if (p == null) return 'bg-[#c2d0cc]'
-  if (p <= 25) return 'bg-[#c96f6f]'
-  if (p <= 55) return 'bg-[#d9a441]'
-  return 'bg-[#4fb3a0]'
+const sceneText = computed(() => {
+  const stageCode = axis.value.meta.stage_code
+  if (actions.value.length === 0) {
+    return stageCode ? `关卡 ${stageCode}` : ''
+  }
+  const total = actions.value.length
+  const cur = Math.min(Math.max(nextIndex.value, 1), total)
+  const stage = stageCode ? ` · 关卡 ${stageCode}` : ''
+  return `SCENE ${String(cur).padStart(2, '0')} / ${String(total).padStart(2, '0')}${stage}`
 })
 
-function onClockModeChange(ev: Event): void {
-  const val = (ev.target as HTMLSelectElement).value as ClockMode
-  void setClockMode(val)
+const nextTitle = computed(() => {
+  if (actions.value.length === 0) return '还没有动作'
+  const a = nextAction.value
+  if (!a) return '全部完成'
+  const unit = (a.unit || '').trim()
+  const pos = (a.pos || '').trim().toUpperCase()
+  const name = unit || (pos ? `${pos} 格` : '')
+  const posTail = a.kind === 'deploy' && pos && unit ? ` · ${pos}` : ''
+  return `#${nextIndex.value} ${actionKindLabel(a.kind)} ${name}${posTail}`.replace(/\s+$/, '')
+})
+
+const nextSub = computed(() => {
+  const a = nextAction.value
+  if (!a) return ''
+  const gap = Math.max(0, a.frame - runtime.clock.frame)
+  return `目标帧 ${a.frame} · 还差 ${gap} 帧`
+})
+
+function onClockModeChange(mode: ClockMode): void {
+  if (axis.value.settings.clock_mode === mode) return
+  void setClockMode(mode)
 }
+
+const errText = computed(() => {
+  const warn = String(runtime.clock.warn || '')
+  // 切记帧方式时的交接提示不展示
+  if (runtime.error) return runtime.error
+  return warn.includes('切换记帧方式') ? '' : warn
+})
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-3">
-    <!-- Top Row: Giant Frame Readout + Single-line Meta + Status & Clock Select -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
-        <div class="text-[13px] text-[#8ba09b] font-mono tabular flex flex-wrap items-center gap-x-1.5">
-          <span class="font-sans">当前帧</span>
-          <span>·</span>
-          <span class="text-[#33424a]">{{ timecode }}</span>
-          <span>·</span>
-          <span>相位 {{ phaseText }}</span>
-          <template v-if="runtime.clock.rate_percent != null">
-            <span>·</span>
-            <span>回费 {{ runtime.clock.rate_percent }}%</span>
-          </template>
-          <span>·</span>
-          <span :class="isBullet ? 'text-[#b58325] font-semibold font-sans' : 'text-[#33424a]'">
-            {{ speedLabel }}
-          </span>
+  <section aria-label="帧计数与控制" class="flex flex-wrap gap-4 min-w-0">
+    <!-- 帧计数卡 -->
+    <div class="velvet-card-2 scan flex-[999_1_380px] min-w-0 flex flex-col">
+      <div class="slate" />
+      <div
+        v-if="sceneText"
+        class="tw flex flex-wrap justify-between gap-2 px-[22px] pt-2.5 text-[12px] text-[#9C8F93] tracking-[0.1em]"
+      >
+        <span>{{ sceneText }}</span>
+      </div>
+
+      <div class="flex-1 px-[22px] py-3 flex flex-wrap items-center gap-x-8 gap-y-2.5 min-w-0">
+        <div class="flex flex-col min-w-[190px]">
+          <span class="display italic text-[17px] text-[#E0435F]">当前帧</span>
+          <span class="display font-black text-[88px] leading-none tabular">{{ runtime.clock.frame }}</span>
+        </div>
+
+        <dl class="m-0 mb-0 min-w-0 grid grid-cols-4 gap-x-4 gap-y-2.5 text-[13px] flex-[1_1_300px]">
+          <div class="col-span-2">
+            <dt class="text-[#9C8F93]">时间</dt>
+            <dd class="num mt-1 text-[22px] leading-snug">{{ timecode }}</dd>
+          </div>
+          <div class="col-span-2">
+            <dt class="text-[#9C8F93]">倍速</dt>
+            <dd class="mt-1 flex gap-1.5 leading-none">
+              <span
+                class="num inline-flex items-center justify-center min-w-[44px] h-[28px] text-[14px] border"
+                :class="
+                  !isBullet && speedLabel === '1X'
+                    ? 'bg-[#E0435F] border-[#E0435F] text-[#0D0A0E]'
+                    : 'bg-transparent border-[#6A5058] text-[#D8CFCC]'
+                "
+              >1X</span>
+              <span
+                class="num inline-flex items-center justify-center min-w-[44px] h-[28px] text-[14px] border"
+                :class="
+                  !isBullet && speedLabel === '2X'
+                    ? 'bg-[#E0435F] border-[#E0435F] text-[#0D0A0E]'
+                    : 'bg-transparent border-[#6A5058] text-[#D8CFCC]'
+                "
+              >2X</span>
+              <span v-if="isBullet" class="inline-flex items-center text-[13px] text-[#E8B54A] font-medium ml-1">
+                子弹时间
+              </span>
+            </dd>
+          </div>
+          <div class="col-span-2">
+            <dt class="text-[#9C8F93]">回费</dt>
+            <dd class="num mt-1 text-[22px] leading-snug">{{ rateText }}</dd>
+          </div>
+          <div class="col-span-2">
+            <dt class="text-[#9C8F93]">负费</dt>
+            <dd class="mt-1 text-[17px] leading-snug" :class="runtime.clock.neg_cost ? 'text-[#E0435F] font-medium' : ''">
+              {{ runtime.clock.neg_cost ? '是' : '否' }}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <div v-if="errText" class="mx-[22px] mb-2.5 px-3 py-2 text-[12.5px] text-[#E0435F] border border-[#5A2230] bg-[#2A1218] break-all">
+        {{ errText }}
+      </div>
+
+      <!-- 计帧方式 -->
+      <div class="px-[22px] pb-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0">
+        <span class="text-[12px] text-[#9C8F93]">计帧方式</span>
+        <div role="group" aria-label="计帧方式" class="flex">
+          <button
+            v-for="opt in CLOCK_MODE_OPTIONS"
+            :key="opt.value"
+            type="button"
+            class="min-h-[30px] px-3 text-[12.5px] border -ml-px first:ml-0 cursor-pointer transition-colors disabled:opacity-45"
+            :class="
+              axis.settings.clock_mode === opt.value
+                ? 'bg-[#E0435F] border-[#E0435F] text-[#0D0A0E] relative z-10'
+                : 'bg-transparent border-[#6A5058] text-[#D8CFCC] hover:text-[#EDE6E3]'
+            "
+            :aria-pressed="axis.settings.clock_mode === opt.value"
+            :disabled="busy"
+            @click="onClockModeChange(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
         </div>
       </div>
 
-      <div class="flex items-center gap-4 shrink-0">
-        <span class="inline-flex items-center gap-1.5 text-[13px] font-medium" :class="runStatus.textCls">
-          <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="runStatus.dot" />
-          <span>{{ runStatus.text }}</span>
-        </span>
-
-        <select
-          class="paper-select appearance-none py-1.5 pl-3 pr-7 text-[12.5px] min-w-[96px]"
-          :value="axis.settings.clock_mode"
-          title="切换帧时钟模式"
-          @change="onClockModeChange"
-        >
-          <option v-for="opt in CLOCK_MODE_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
+      <!-- 费用条 -->
+      <div class="px-[22px] pb-3 flex flex-col gap-1">
+        <div class="tw flex justify-between text-[12px] text-[#9C8F93]">
+          <span>费用条</span>
+          <span class="num">{{ barText }}</span>
+        </div>
+        <div class="h-2 bg-[#0D0A0E] border border-[#3A2A30]">
+          <div class="h-full bg-[#E0435F] transition-all duration-150" :style="{ width: barPct }" />
+        </div>
       </div>
+
     </div>
 
-    <!-- Middle Row: Minimal Single-line Battle Summary (+ optional 4px HP bar) -->
-    <div class="space-y-1.5">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[#8ba09b] tabular">
-        <span>
-          费用 <b class="font-semibold text-[#33424a] font-mono">{{ runtime.ocr.cost ?? '--' }}</b>
-          <span v-if="runtime.clock.neg_cost" class="ml-1 text-[#c96f6f] font-medium">负费</span>
-        </span>
-        <span>·</span>
-        <span>
-          可放置 <b class="font-semibold text-[#33424a] font-mono">{{ runtime.ocr.deploy_left ?? '--' }}</b>
-        </span>
-
-        <template v-if="activeUnitName">
-          <span>·</span>
-          <span>
-            选中 <b class="font-semibold text-[#33424a]">{{ activeUnitName }}</b>
-          </span>
-        </template>
-
-        <template v-if="runtime.ocr.hp_cur != null || runtime.ocr.hp_max != null">
-          <span>·</span>
-          <span>
-            HP
-            <b class="font-semibold text-[#33424a] font-mono">
-              {{ runtime.ocr.hp_cur ?? '--' }}/{{ runtime.ocr.hp_max ?? '--' }}
-            </b>
-          </span>
-        </template>
-
-        <template v-if="hasUnitStats">
-          <span>·</span>
-          <span>
-            攻 <b class="font-semibold text-[#33424a] font-mono">{{ runtime.ocr.attack ?? '--' }}</b>
-            / 防 <b class="font-semibold text-[#33424a] font-mono">{{ runtime.ocr.defense ?? '--' }}</b>
-            / 抗 <b class="font-semibold text-[#33424a] font-mono">{{ runtime.ocr.resist ?? '--' }}</b>
-            / 阻 <b class="font-semibold text-[#33424a] font-mono">{{ runtime.ocr.block ?? '--' }}</b>
-          </span>
-        </template>
+    <!-- 右侧：下一个动作 + 控制按钮 -->
+    <div class="flex-[1_1_280px] min-w-0 flex flex-col gap-2">
+      <div class="velvet-card-2 px-3.5 py-2.5 flex flex-col gap-0.5">
+        <span class="tw text-[11px] text-[#5FB3BF] tracking-[0.1em]">下一个动作</span>
+        <span class="text-[16px] font-medium leading-tight">{{ nextTitle }}</span>
+        <span v-if="nextSub" class="num text-[12px] leading-tight text-[#9C8F93]">{{ nextSub }}</span>
       </div>
 
-      <!-- Thin 4px HP progress bar only when HP data is available -->
-      <div
-        v-if="hpPercent != null"
-        class="h-1 w-full rounded-full bg-[#e2eae7] overflow-hidden"
-        :title="`生命值 ${hpPercent}%`"
-      >
-        <div
-          class="h-full transition-all duration-150 rounded-full"
-          :class="hpBarColor"
-          :style="{ width: `${hpPercent}%` }"
-        />
-      </div>
-
-      <!-- Error / Warning notice -->
-      <div
-        v-if="runtime.error || runtime.clock.warn"
-        class="text-[12.5px] text-[#c96f6f] bg-[#f9e9e9]/80 rounded-lg px-3 py-1.5 break-all"
-      >
-        {{ runtime.error || runtime.clock.warn }}
-      </div>
-    </div>
-
-    <!-- Bottom Row: 4 Core Buttons + Map Toggle -->
-    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="grid grid-cols-2 gap-1.5">
         <button
           type="button"
-          class="btn-main"
+          class="col-span-2 min-h-[48px] bg-[#E0435F] text-[#0D0A0E] font-bold text-[16px] tracking-[0.14em] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#ec5a73] transition-colors"
           :disabled="busy || runtime.recording || (runtime.running && !runtime.manual_paused)"
           @click="runStart()"
         >
@@ -214,52 +233,54 @@ function onClockModeChange(ev: Event): void {
 
         <button
           type="button"
-          class="btn-amber"
+          class="min-h-[44px] bg-transparent text-[#EDE6E3] border border-[#6A5058] text-[14px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#1E1520] transition-colors"
           :disabled="busy"
           @click="runTogglePause()"
         >
-          {{ runtime.manual_paused ? '继续' : '暂停' }}
+          {{ runtime.manual_paused ? '▶ 继续' : '‖ 暂停' }}
         </button>
 
         <button
           type="button"
-          class="btn-danger"
+          class="min-h-[44px] bg-transparent text-[#E0435F] border border-[#5A2230] text-[14px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#2A1218] transition-colors"
           :disabled="busy || !runtime.running"
           @click="runStop()"
         >
-          停止
+          ■ 停止
         </button>
 
         <button
           type="button"
-          class="btn-blue"
+          class="min-h-[44px] bg-transparent text-[#EDE6E3] border border-[#3A2A30] text-[14px] cursor-pointer hover:border-[#6A5058] hover:bg-[#1E1520] transition-colors"
           @click="runMark()"
         >
           记当前帧
         </button>
 
         <button
+          type="button"
+          class="min-h-[44px] bg-transparent text-[#EDE6E3] border border-[#3A2A30] text-[14px] cursor-pointer hover:border-[#6A5058] hover:bg-[#1E1520] transition-colors"
+          @click="emit('startFrom')"
+        >
+          中途起跑…
+        </button>
+
+        <button
           v-if="RECORDING_ENABLED"
           type="button"
-          class="tabular"
-          :class="runtime.recording ? 'btn-danger' : 'btn-blue'"
+          class="col-span-2 min-h-[44px] border text-[14px] cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed tabular"
+          :class="
+            runtime.recording
+              ? 'border-[#5A2230] text-[#E0435F] bg-transparent hover:bg-[#2A1218]'
+              : 'border-[#2B464C] text-[#5FB3BF] bg-transparent hover:bg-[#173036]'
+          "
           :disabled="busy || (!runtime.recording && runtime.running)"
           :title="runtime.recording ? '停止自动录轴' : '开始自动录轴'"
           @click="toggleRecording()"
         >
-          {{ runtime.recording ? `停止录轴 (${runtime.recorded_count})` : '开始录轴' }}
+          {{ runtime.recording ? `■ 停止录轴 (${runtime.recorded_count})` : '开始录轴' }}
         </button>
       </div>
-
-      <button
-        type="button"
-        class="btn-ghost"
-        :class="showMap ? 'text-[#2e8f7e] bg-[#e3f4f0]/60' : ''"
-        @click="emit('toggleMap')"
-      >
-        <MapIcon class="w-3.5 h-3.5" />
-        <span>{{ showMap ? '收起地图' : '显示地图' }}</span>
-      </button>
     </div>
   </section>
 </template>

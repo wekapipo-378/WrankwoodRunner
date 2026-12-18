@@ -2,22 +2,82 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---------- 离线字体（全部随包，来自 web/public/fonts） ---------- */
+@font-face {
+  font-family: 'Playfair Display';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/playfair-display-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Playfair Display';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('/fonts/playfair-display-latin-900-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Playfair Display';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/playfair-display-latin-700-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Serif SC';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('/fonts/noto-serif-sc-chinese-simplified-900-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Serif SC';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('/fonts/noto-serif-sc-latin-900-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Special Elite';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/special-elite-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+}
+
 :root {
-  --bg: #eef3f1;
-  --card: #ffffff;
-  --ink: #33424a;
-  --muted: #8ba09b;
-  --line: #e2eae7;
-  --accent: #4fb3a0;
-  --accent-deep: #2e8f7e;
-  --accent-soft: #e3f4f0;
-  --amber: #d9a441;
-  --amber-soft: #faf0db;
-  --blue: #6b93b8;
-  --blue-soft: #e8f0f7;
-  --red: #c96f6f;
-  --red-soft: #f9e9e9;
-  --shadow: 0 2px 10px rgba(51, 66, 74, 0.06);
+  --bg: #0d0a0e;
+  --card: #120d14;
+  --card-2: #17111a;
+  --line: #3a2a30;
+  --line-soft: #2a1f25;
+  --ink: #ede6e3;
+  --muted: #9c8f93;
+  --dim: #8a7a80;
+  --red: #e0435f;
+  --red-deep: #5a2230;
+  --red-bg: #2a1218;
+  --teal: #5fb3bf;
+  --teal-bg: #173036;
+  --gold: #e8b54a;
+  --gold-bg: #2a2119;
+  --btn-line: #6a5058;
+  --input-line: #4c3a41;
 }
 
 @layer base {
@@ -28,13 +88,13 @@
     min-height: 100vh;
     background-color: var(--bg);
     color: var(--ink);
-    font-family: 'Microsoft YaHei', 'PingFang SC', system-ui, -apple-system, sans-serif;
+    font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #d3dfdb transparent;
+    scrollbar-color: #3a2a30 transparent;
   }
 
   *::-webkit-scrollbar {
@@ -47,15 +107,14 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background: #d3dfdb;
+    background: #3a2a30;
     border-radius: 3px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background: #b8cac4;
+    background: #5a3a44;
   }
 
-  /* Hide native browser spin buttons on number inputs */
   input[type='number']::-webkit-inner-spin-button,
   input[type='number']::-webkit-outer-spin-button {
     -webkit-appearance: none;
@@ -69,113 +128,177 @@
 }
 
 @layer components {
-  .paper-card {
-    background: var(--card);
-    border-radius: 14px;
-    box-shadow: var(--shadow);
+  /* ---------- 字体工具 ---------- */
+  .tw {
+    font-family: 'Special Elite', 'Courier New', monospace;
+  }
+  .num {
+    font-family: 'IBM Plex Mono', Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .serif {
+    font-family: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
+    font-weight: 900;
+  }
+  .display {
+    font-family: 'Playfair Display', Georgia, serif;
   }
 
+  /* ---------- 卡片与装饰 ---------- */
+  .paper-card,
+  .velvet-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .velvet-card-2 {
+    background: var(--card-2);
+    border: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .slate {
+    height: 16px;
+    flex: none;
+    background-image: repeating-linear-gradient(-45deg, #0d0a0e 0 14px, #ede6e3 14px 28px);
+  }
+  .floor {
+    height: 28px;
+    flex: none;
+    background-image: repeating-conic-gradient(#21171c 0 25%, #3b2c33 0 50%);
+    background-size: 28px 28px;
+  }
+  .scan {
+    background-image: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 3px);
+  }
+  .stamp {
+    font-family: 'Special Elite', 'Courier New', monospace;
+    padding: 6px 14px;
+    border: 2px solid currentColor;
+    transform: rotate(-2deg);
+    font-size: 14px;
+    letter-spacing: 0.1em;
+    min-width: 132px;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  /* ---------- 表单 ---------- */
   .paper-input {
     font-family: inherit;
-    font-size: 13px;
+    font-size: 13.5px;
     color: var(--ink);
-    background: #fbfdfd;
-    border: 1.5px solid var(--line);
-    border-radius: 9px;
-    padding: 7px 11px;
+    background: #0d0a0e;
+    border: 1px solid var(--input-line);
+    border-radius: 0;
+    padding: 8px 10px;
     outline: none;
     transition: border-color 0.15s, background-color 0.15s;
   }
-
   .paper-input::placeholder {
-    color: #aabbb6;
+    color: #6f5e63;
   }
-
   .paper-input:focus {
-    border-color: var(--accent);
-    background: #ffffff;
+    border-color: var(--red);
+  }
+  .paper-input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .paper-select {
     font-family: inherit;
-    font-size: 13px;
+    font-size: 13.5px;
     color: var(--ink);
-    background-color: #fbfdfd;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238ba09b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-color: #0d0a0e;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239C8F93' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 10px center;
     background-size: 13px 13px;
-    border: 1.5px solid var(--line);
-    border-radius: 9px;
-    padding: 7px 30px 7px 11px;
+    border: 1px solid var(--input-line);
+    border-radius: 0;
+    padding: 8px 30px 8px 10px;
     outline: none;
     appearance: none;
     -webkit-appearance: none;
     cursor: pointer;
-    transition: border-color 0.15s, background-color 0.15s;
+    transition: border-color 0.15s;
   }
-
-  .paper-select:hover {
-    border-color: #c8dad4;
+  .paper-select:hover:not(:disabled) {
+    border-color: var(--btn-line);
   }
-
   .paper-select:focus {
-    border-color: var(--accent);
-    background-color: #ffffff;
+    border-color: var(--red);
+  }
+  .paper-select:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
-  /* Minimalist Buttons (jizhouben aesthetic, no heavy borders) */
+  /* ---------- 按钮 ---------- */
   .btn-base {
-    @apply inline-flex items-center justify-center gap-1.5 font-medium transition-colors cursor-pointer select-none disabled:opacity-45 disabled:cursor-not-allowed;
-    border: none;
-    border-radius: 9px;
-    font-size: 13.5px;
+    @apply inline-flex items-center justify-center gap-1.5 font-medium transition-colors cursor-pointer select-none disabled:opacity-40 disabled:cursor-not-allowed;
+    border: 1px solid transparent;
+    border-radius: 0;
+    font-size: 14px;
     padding: 8px 16px;
+    min-height: 40px;
+    background: transparent;
+    color: var(--ink);
   }
 
   .btn-main {
     @apply btn-base;
-    background: var(--accent);
-    color: #ffffff;
+    background: var(--red);
+    border-color: var(--red);
+    color: #0d0a0e;
+    font-weight: 700;
+    letter-spacing: 0.08em;
   }
   .btn-main:hover:not(:disabled) {
-    background: var(--accent-deep);
+    background: #ec5a73;
+    border-color: #ec5a73;
   }
 
   .btn-soft {
     @apply btn-base;
-    background: var(--accent-soft);
-    color: var(--accent-deep);
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--btn-line);
   }
   .btn-soft:hover:not(:disabled) {
-    background: #d3ede7;
+    background: #1e1520;
+    border-color: var(--red);
   }
 
   .btn-amber {
     @apply btn-base;
-    background: var(--amber-soft);
-    color: #b58325;
+    background: transparent;
+    color: var(--gold);
+    border-color: #4a3c20;
   }
   .btn-amber:hover:not(:disabled) {
-    background: #f5e4be;
+    background: var(--gold-bg);
   }
 
   .btn-blue {
     @apply btn-base;
-    background: var(--blue-soft);
-    color: #537a9e;
+    background: transparent;
+    color: var(--teal);
+    border-color: #2b464c;
   }
   .btn-blue:hover:not(:disabled) {
-    background: #dbe8f3;
+    background: var(--teal-bg);
   }
 
   .btn-danger {
     @apply btn-base;
-    background: var(--red-soft);
+    background: transparent;
     color: var(--red);
+    border-color: var(--red-deep);
   }
   .btn-danger:hover:not(:disabled) {
-    background: #f3dcdc;
+    background: var(--red-bg);
   }
 
   .btn-ghost {
@@ -185,77 +308,120 @@
     color: var(--muted);
     font-size: 13px;
     padding: 4px 8px;
-    border-radius: 7px;
+    border-radius: 0;
   }
   .btn-ghost:hover:not(:disabled) {
     color: var(--ink);
-    background: #f1f6f4;
+    background: #1e1520;
   }
 
-  /* Borderless table cell editor: plain text at rest, gentle highlight on hover/focus */
+  /* ---------- 表格输入 ---------- */
   .cell-input {
     width: 100%;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 3px 6px;
-    font-size: 13px;
+    border-radius: 0;
+    padding: 4px 6px;
+    font-size: 13.5px;
     color: var(--ink);
     outline: none;
     transition: background-color 0.14s, border-color 0.14s;
   }
   .cell-input::placeholder {
-    color: #c2d0cc;
+    color: #6f5e63;
   }
   .cell-input:hover {
-    background: #f3f7f6;
+    background: #1e1520;
   }
   .cell-input:focus {
-    background: #ffffff;
-    border-color: var(--accent);
+    background: #0d0a0e;
+    border-color: var(--teal);
   }
 
-  /* jizhouben-style sliding toggle switch */
+  /* ---------- 设计稿表格 ---------- */
+  .t {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: clip;
+    font-size: 14px;
+  }
+  .t th,
+  .t td {
+    padding: 10px 12px;
+    border-bottom: 1px dashed #33252b;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .t thead th {
+    font-family: 'Special Elite', 'Courier New', monospace;
+    font-size: 12px;
+    color: var(--teal);
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    border-bottom: 1px solid var(--teal);
+  }
+  .t tbody tr:last-child td,
+  .t tbody tr:last-child th {
+    border-bottom: 0;
+  }
+
+  /* ---------- 方形开关 ---------- */
   .switch {
     position: relative;
     display: inline-block;
-    width: 38px;
-    height: 22px;
+    width: 56px;
+    height: 30px;
     flex: none;
   }
   .switch input {
     opacity: 0;
     width: 0;
     height: 0;
+    position: absolute;
   }
   .switch .slider {
     position: absolute;
     cursor: pointer;
     inset: 0;
-    background: #d1dbd7;
-    transition: 0.22s;
-    border-radius: 22px;
+    background: transparent;
+    border: 1px solid var(--btn-line);
+    transition: 0.2s;
+    box-sizing: border-box;
   }
   .switch .slider::before {
     position: absolute;
     content: '';
-    height: 16px;
-    width: 16px;
+    height: 22px;
+    width: 22px;
     left: 3px;
-    bottom: 3px;
-    background: #ffffff;
-    transition: 0.22s;
-    border-radius: 50%;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    top: 3px;
+    background: var(--muted);
+    transition: 0.2s;
   }
   .switch input:checked + .slider {
-    background: var(--accent);
+    background: var(--red);
+    border-color: var(--red);
   }
   .switch input:checked + .slider::before {
-    transform: translateX(16px);
+    transform: translateX(26px);
+    background: #0d0a0e;
+  }
+  .switch input:disabled + .slider {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* 圆点状态 */
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+    display: inline-block;
   }
 }

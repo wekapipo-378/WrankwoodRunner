@@ -13,7 +13,7 @@ from dataclasses import asdict
 from typing import Any
 
 from wwr.platform import GlobalHotkeyManager, client_rect
-from wwr.ui.frame_overlay import FrameOverlay, FrameOverlayConfig
+from wwr.ui.frame_overlay import FrameOverlay, FrameOverlayConfig, format_timecode
 from wwr.ui.frame_overlay import write_config as write_overlay_config
 
 # 和 runtime.py 同名，日志里显示的来源不变
@@ -91,13 +91,11 @@ class OverlayHotkeysMixin:
                 continue
             snap = self._state_store.snapshot()
             clock = getattr(snap, "clock", None)
-            hud = getattr(snap, "hud", None)
+            frame = getattr(clock, "frame", None)
             overlay.update(
                 {
-                    "frame": getattr(clock, "frame", None),
-                    "phase": getattr(snap, "phase", None),
-                    "speed_m": getattr(hud, "speed_m", None) or getattr(clock, "speed_m", None),
-                    "bullet": bool(getattr(hud, "bullet", False)),
+                    "frame": frame,
+                    "timecode": format_timecode(frame),
                     "log": self._last_log_line,
                 }
             )

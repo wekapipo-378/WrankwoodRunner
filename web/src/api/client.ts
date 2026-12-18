@@ -91,8 +91,7 @@ export interface FrameOverlayConfig {
   font_px: number
   alpha: number
   show_frame: boolean
-  show_phase: boolean
-  show_speed: boolean
+  show_time: boolean
   show_log: boolean
   corner: 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
 }

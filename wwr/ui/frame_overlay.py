@@ -1,9 +1,9 @@
-"""帧数浮窗：置顶小窗显示当前帧 / 相位 / 速度 / 最近一条运行日志。
+"""帧数浮窗：置顶小窗显示当前帧 / 时间 / 最近一条运行日志。
 
 为什么单独一个模块：它是纯显示，不该和调度、时钟耦合。主线程只更新一份文本，
 浮窗线程按 20 次/秒读这份文本重画。
 
-设置存在 ``out/frame_overlay.json``：显示开关、字号、透明度、四项信息开关、位置。
+设置存在 ``out/frame_overlay.json``：显示开关、字号、透明度、三项信息开关、位置。
 窗口一直是「点击穿透」的：点到它盖住的地方会落到游戏上，所以不能拖，位置在网页里四个角选一个。
 
 窗口只在启动时建一次，之后开关只是显示 / 隐藏：Tk 建窗口时会强行抢前台，跑轴中途再建
@@ -62,8 +62,7 @@ class FrameOverlayConfig:
     font_px: int = 22
     alpha: float = 0.85
     show_frame: bool = True
-    show_phase: bool = True
-    show_speed: bool = True
+    show_time: bool = True
     show_log: bool = True
     corner: str = "top_left"  # 贴在游戏窗口哪个角，见 CORNERS
 
@@ -74,8 +73,7 @@ class FrameOverlayConfig:
             font_px=max(10, min(64, int(self.font_px or 22))),
             alpha=max(0.15, min(1.0, float(self.alpha if self.alpha is not None else 0.85))),
             show_frame=bool(self.show_frame),
-            show_phase=bool(self.show_phase),
-            show_speed=bool(self.show_speed),
+            show_time=bool(self.show_time),
             show_log=bool(self.show_log),
             corner=self.corner if self.corner in CORNERS else "top_left",
         )
@@ -107,21 +105,27 @@ def write_config(path: Path | str, cfg: FrameOverlayConfig) -> FrameOverlayConfi
     return cfg
 
 
+def format_timecode(frame: Any, fps: int = 30) -> str:
+    """帧号转 mm:ss:ff（分:秒:帧，30 帧进一秒）。"""
+    try:
+        f = max(0, int(frame))
+    except (TypeError, ValueError):
+        return ""
+    total_sec, ff = divmod(f, int(fps))
+    mm, ss = divmod(total_sec, 60)
+    return f"{mm:02d}:{ss:02d}:{ff:02d}"
+
+
 def format_lines(cfg: FrameOverlayConfig, state: dict[str, Any]) -> list[str]:
     """按开关拼出要显示的几行；抽成纯函数好测。"""
     lines: list[str] = []
     if cfg.show_frame:
         frame = state.get("frame")
-        tc = state.get("timecode") or ""
-        lines.append(f"{frame if frame is not None else '--'} 帧  {tc}" if tc else f"{frame if frame is not None else '--'} 帧")
-    if cfg.show_phase:
-        phase = state.get("phase") or "未开始"
-        lines.append(str(phase))
-    if cfg.show_speed:
-        if state.get("bullet"):
-            lines.append("子弹时间")
-        else:
-            lines.append(f"{state.get('speed_m') or 1.0:g}x")
+        lines.append(f"{frame if frame is not None else '--'} 帧")
+    if cfg.show_time:
+        tc = str(state.get("timecode") or "").strip()
+        if tc:
+            lines.append(tc)
     if cfg.show_log:
         text = str(state.get("log") or "").strip()
         if text:

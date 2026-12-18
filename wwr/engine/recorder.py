@@ -15,12 +15,12 @@ and `OcrService` into structured `AxisAction` entries:
 - 技能 / 撤退：先点地图选中干员，再按 E / Q，或用鼠标点菱形面板上的技能 / 撤退按钮。
   按钮位置在画面上找（`unit_panel.find_unit_panel`，改写自 Cost-bar Plus，不靠关卡地图，用户 2026-12-17 定）：
   红色撤退图标；技能按钮要有 READY 黄绿条或 STOP 停止开关才算能点。
-  是谁：先看点的那一格之前部署了谁（要关卡地图），没有就读左边面板上的名字。
-  同样只当"想做"，看画面才记：
+  是谁：先看点的那一格之前部署了谁（要关卡地图），没有就在选中（进子弹时间）时
+  读左边面板上的名字，不等按 E / Q 时才读；同样只当"想做"，看画面才记：
   * 按下时要在子弹时间里（选中了干员），否则不算；
   * 之后 0.3 秒内退出子弹时间才算生效（和执行轴按 E / Q 的判法一样）；
     鼠标点技能时，按钮从 READY 变成 STOP（或反过来）也算；
-  * 撤退还要看到这个干员的卡回到待部署区。
+  * 撤退只要确认退出了子弹时间就记，不再等卡回到待部署区。
   判不了的不记，写日志。
 """
 
@@ -68,6 +68,7 @@ TOP_CANCEL_Y1: float = 0.10
 # 看卡判部署成败最多等多久：和执行轴一样（verifier.wait_target_card_consumed 的 0.9 秒）
 CARD_JUDGE_TIMEOUT_S: float = 0.9
 JUDGE_POLL_S: float = 0.03
+SELECT_IDENTIFY_TIMEOUT_S: float = 0.9  # 选中干员后等面板出现 / 认字的最长时间
 _ACTION_LABEL = {"skill": "技能", "retreat": "撤退"}
 
 
@@ -165,6 +166,7 @@ class AxisRecorder:
         self._idle_down_px: tuple[int, int] | None = None
         self._selected_pos: str | None = None
         self._selected_unit: str | None = None
+        self._select_seq: int = 0
         # 在技能 / 撤退按钮上按下时看到的面板（松手时还在同一个按钮上才算点了）
         self._button_press: _ButtonPress | None = None
 
@@ -204,8 +206,7 @@ class AxisRecorder:
             self._recorded_count = 0
             self._wake.clear()
             self._reset_gesture_locked()
-            self._selected_pos = None
-            self._selected_unit = None
+            self._clear_selection_locked()
             self._idle_down_px = None
             self._button_press = None
             self._deployed_map = {}
@@ -234,8 +235,7 @@ class AxisRecorder:
             was_recording = self._recording
             self._recording = False
             self._reset_gesture_locked()
-            self._selected_pos = None
-            self._selected_unit = None
+            self._clear_selection_locked()
             self._idle_down_px = None
             self._button_press = None
             listener = self._listener
@@ -286,6 +286,11 @@ class AxisRecorder:
         self._pending_pos = None
         self._orient_down_px = None
 
+    def _clear_selection_locked(self) -> None:
+        self._select_seq += 1
+        self._selected_pos = None
+        self._selected_unit = None
+
     def _screen_to_ratio(self, x: int, y: int) -> tuple[float, float, ViewportGeometry] | None:
         geom = self._get_geom_fn()
         if geom is None or geom.content_w <= 0 or geom.content_h <= 0:
@@ -309,7 +314,8 @@ class AxisRecorder:
                 logger.debug("OcrService.latest() failed", exc_info=True)
         return None
 
-    def _lookup_unit_at_pos(self, pos: str | None) -> str | None:
+    def _lookup_deployed_unit(self, pos: str | None) -> str | None:
+        """按位置查已部署表里的干员（不认字）。"""
         if pos:
             unit = self._deployed_map.get(pos)
             if unit:
@@ -318,7 +324,49 @@ class AxisRecorder:
             for dep in reversed(deployed):
                 if dep.pos == pos and dep.unit:
                     return dep.unit
-        return self._current_ocr_name()
+        return None
+
+    def _spawn_selection_identify(self, seq: int, fallback_unit: str | None = None) -> None:
+        """选中干员（子弹时间）时就在后台读面板名字，按 E / Q 时直接用，不再临时认字。
+
+        先 OCR 读面板名字；读不出来再退回已部署表里的记录。
+        """
+        if self._ocr_service is None:
+            with self._lock:
+                if seq == self._select_seq and not self._selected_unit:
+                    self._selected_unit = fallback_unit
+            return
+        t = threading.Thread(
+            target=self._identify_selected_unit,
+            args=(seq, max(0.05, SELECT_IDENTIFY_TIMEOUT_S), fallback_unit),
+            name="wwr-record-select",
+            daemon=True,
+        )
+        t.start()
+
+    def _identify_selected_unit(
+        self, seq: int, timeout_s: float, fallback_unit: str | None = None
+    ) -> None:
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            with self._lock:
+                if seq != self._select_seq or self._selected_unit:
+                    return
+            if self._bullet_now() is True:
+                frame = self._get_frame_fn()
+                if frame is not None and getattr(frame, "size", 0) > 0:
+                    panel = self._look_panel(frame)
+                    if panel is not None:
+                        name = self._read_panel_name(frame, panel)
+                        if name:
+                            with self._lock:
+                                if seq == self._select_seq and not self._selected_unit:
+                                    self._selected_unit = name
+                            return
+            self._wake.wait(self._poll_s)
+        with self._lock:
+            if seq == self._select_seq and not self._selected_unit:
+                self._selected_unit = fallback_unit
 
     def _scope(self) -> list[str] | None:
         return self._scope_units_fn() if self._scope_units_fn is not None else None
@@ -439,8 +487,7 @@ class AxisRecorder:
                     self._reset_gesture_locked()
                 else:
                     self._idle_down_px = None
-                    self._selected_pos = None
-                    self._selected_unit = None
+                    self._clear_selection_locked()
             return None
 
         if evt.kind == "lbutton_down":
@@ -460,8 +507,7 @@ class AxisRecorder:
                         self._drag_start_px = (int(evt.x), int(evt.y))
                         self._pending_unit = unit
                         self._idle_down_px = None
-                        self._selected_pos = None
-                        self._selected_unit = None
+                        self._clear_selection_locked()
                         return None
 
             press: _ButtonPress | None = None
@@ -488,8 +534,7 @@ class AxisRecorder:
             else:
                 self._idle_down_px = None
                 self._button_press = None
-                self._selected_pos = None
-                self._selected_unit = None
+                self._clear_selection_locked()
             return
 
         if self._state != "IDLE":
@@ -514,8 +559,7 @@ class AxisRecorder:
         """
         unit = self._selected_unit
         pos = self._selected_pos
-        self._selected_pos = None
-        self._selected_unit = None
+        self._clear_selection_locked()
         what = _ACTION_LABEL[kind]
         frame = max(0, int(self._state_store.clock().frame))
         if bullet is not True:
@@ -610,8 +654,7 @@ class AxisRecorder:
         if down_px is None or _is_card_bar(ry, geom):
             return None
         if _is_top_cancel(rx, ry):
-            self._selected_pos = None
-            self._selected_unit = None
+            self._clear_selection_locked()
             return None
         if math.hypot(int(x) - down_px[0], int(y) - down_px[1]) >= DRAG_MIN_PX:
             return None
@@ -630,9 +673,11 @@ class AxisRecorder:
                 return None
 
         pos = self._nearest_tile(rx, ry, side=False)
-        unit = self._lookup_unit_at_pos(pos)
+        fallback = self._lookup_deployed_unit(pos)
+        self._select_seq += 1
         self._selected_pos = pos
-        self._selected_unit = unit
+        self._selected_unit = None
+        self._spawn_selection_identify(self._select_seq, fallback)
         return None
 
     # ---- 看画面判部署（后台线程） ----
@@ -772,10 +817,14 @@ class AxisRecorder:
         image: np.ndarray | None = None,
         panel: UnitPanel | None = None,
     ) -> None:
-        """技能 / 撤退：KEY_CONFIRM 内退出子弹时间才算生效；撤退还要看到卡回到待部署区。"""
+        """技能 / 撤退：KEY_CONFIRM 内退出子弹时间才算生效。"""
         what = _ACTION_LABEL[kind]
         if not unit:
-            unit = self._read_panel_name(image, panel) or self._current_ocr_name()
+            unit = (
+                self._read_panel_name(image, panel)
+                or self._current_ocr_name()
+                or self._lookup_deployed_unit(pos)
+            )
         who = unit or pos or "没认出是谁"
         deadline = time.monotonic() + KEY_CONFIRM
         while self._fresh_bullet(seq) is not False:
@@ -796,22 +845,6 @@ class AxisRecorder:
             )
             return
 
-        if kind == "retreat":
-            if not unit:
-                logger.warning("录轴：撤退 %s（%s，第 %d 帧）不知道是哪个干员，看不了卡，不记", pos, via, frame)
-                return
-            deadline = time.monotonic() + self._card_timeout_s
-            while True:
-                if self._card_back(unit) is True:
-                    break
-                if time.monotonic() >= deadline:
-                    logger.warning(
-                        "录轴：撤退 %s（%s，第 %d 帧）后没看到它的卡回到待部署区，判撤退没成，不记",
-                        unit, via, frame,
-                    )
-                    return
-                self._wake.wait(self._poll_s)
-
         with self._lock:
             action = AxisAction(frame=frame, kind=kind, unit=unit, pos=pos)
             if kind == "retreat":
@@ -824,9 +857,3 @@ class AxisRecorder:
         logger.info("录轴：记下 %s %s（%s，第 %d 帧）", what, who, via, frame)
         self._emit(action)
 
-    def _card_back(self, unit: str) -> bool | None:
-        try:
-            return self._verifier.target_card_present(self._get_frame_fn(), unit, scope_units=self._scope())
-        except Exception:
-            logger.debug("target_card_present failed for %s", unit, exc_info=True)
-            return None

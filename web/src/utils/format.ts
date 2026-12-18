@@ -11,16 +11,6 @@ export function frameToTimecode(frame: number | null | undefined, fps = 30): str
   return `${sign}${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}:${String(ff).padStart(2, '0')}`
 }
 
-export function frameToMmSsDec(frame: number | null | undefined, fps = 30): string {
-  if (frame == null || !Number.isFinite(frame)) return '00:00.0'
-  const sign = frame < 0 ? '-' : ''
-  const totalSec = Math.abs(frame) / fps
-  const mm = Math.floor(totalSec / 60)
-  const ss = totalSec - mm * 60
-  const ssStr = ss.toFixed(1).padStart(4, '0')
-  return `${sign}${String(mm).padStart(2, '0')}:${ssStr}`
-}
-
 export function baseFilename(path: string | null | undefined): string {
   if (!path) return ''
   const normalized = String(path).trim().replace(/[\\/]+$/, '')
@@ -70,13 +60,13 @@ export const ACTION_KIND_OPTIONS: Array<{
   desc: string
   color: string
 }> = [
-  { value: 'deploy', label: '部署', short: '部署', desc: '从手牌拖放干员并选朝向', color: 'text-[#5b83a8]' },
-  { value: 'skill', label: '技能', short: '技能', desc: '选中场上干员开启技能', color: 'text-[#c28b27]' },
-  { value: 'retreat', label: '撤退', short: '撤退', desc: '选中场上干员执行撤退', color: 'text-[#c96f6f]' },
-  { value: 'pause', label: '暂停', short: '暂停', desc: '停在此帧等待手动恢复', color: 'text-[#8ba09b]' },
-  { value: 'speed', label: '切换倍速', short: '倍速', desc: '切到 1X / 2X', color: 'text-[#6b8fb5]' },
-  { value: 'rate', label: '回费', short: '回费', desc: '切换自动或手动回费速度', color: 'text-[#2e8f7e]' },
-  { value: 'noop', label: '无操作', short: '无操作', desc: '仅作时间点标记与占位', color: 'text-[#a3b3ae]' },
+  { value: 'deploy', label: '部署', short: '部署', desc: '从手牌拖放干员并选朝向', color: 'text-[#5FB3BF]' },
+  { value: 'skill', label: '技能', short: '技能', desc: '选中场上干员开启技能', color: 'text-[#E8B54A]' },
+  { value: 'retreat', label: '撤退', short: '撤退', desc: '选中场上干员执行撤退', color: 'text-[#E0435F]' },
+  { value: 'pause', label: '暂停', short: '暂停', desc: '停在此帧等待手动恢复', color: 'text-[#9C8F93]' },
+  { value: 'speed', label: '切换倍速', short: '倍速', desc: '切到 1X / 2X', color: 'text-[#5FB3BF]' },
+  { value: 'rate', label: '回费', short: '回费', desc: '切换自动或手动回费速度', color: 'text-[#5FB3BF]' },
+  { value: 'noop', label: '无操作', short: '无操作', desc: '仅作时间点标记与占位', color: 'text-[#8A7A80]' },
 ]
 
 export function actionKindLabel(kind: string | null | undefined): string {
@@ -167,7 +157,7 @@ export function createDefaultAxis(name = '未命名轴', stageCode = ''): AxisDo
     },
     settings: {
       cost_rates: [100.0],
-      clock_mode: 'cost_bar',
+      clock_mode: 'hybrid',
       default_2x: false,
       start_pause: false,
       end_pause: true,
@@ -196,7 +186,7 @@ export function normalizeAxisDocument(doc: AxisDocument): AxisDocument {
       cost_rates: Array.isArray(doc.settings?.cost_rates) && doc.settings.cost_rates.length > 0
         ? doc.settings.cost_rates.map((n) => Number(n))
         : [100.0],
-      clock_mode: doc.settings?.clock_mode ?? 'cost_bar',
+      clock_mode: doc.settings?.clock_mode ?? 'hybrid',
       default_2x: Boolean(doc.settings?.default_2x),
       start_pause: Boolean(doc.settings?.start_pause),
       end_pause: doc.settings?.end_pause ?? true,

@@ -32,6 +32,12 @@ const expandedIds = reactive<Record<string, boolean>>({})
 
 const hasResults = computed(() => Object.keys(runtime.results).length > 0)
 
+const progressText = computed(() => {
+  const total = axis.value.actions.length
+  const done = axis.value.actions.filter((a) => runtime.results[a.id]?.status === 'ok').length
+  return `${done}/${total}`
+})
+
 const popupAction = computed<AxisAction | null>(() => {
   if (!popup.value) return null
   return axis.value.actions.find((a) => a.id === popup.value?.actionId) ?? null
@@ -224,7 +230,7 @@ function kindMeta(kind: string) {
       label: kind,
       short: kind,
       desc: '',
-      color: 'text-[#8ba09b]',
+      color: 'text-[#9C8F93]',
     }
   )
 }
@@ -241,22 +247,22 @@ function isRowExecuting(actionId: string): boolean {
 function rowStatusDisplay(actionId: string): { text: string; cls: string; title: string } | null {
   const r = getResult(actionId)
   if (runtime.current_action_id === actionId || r?.status === 'running') {
-    return { text: '执行中', cls: 'text-[#c28b27] font-medium', title: r?.note || '正在执行' }
+    return { text: '执行中', cls: 'text-[#E8B54A] font-medium', title: r?.note || '正在执行' }
   }
   if (!r || r.status === 'pending') {
     return null
   }
   if (r.status === 'ok') {
     const suffix = r.actual_frame != null ? ` @${r.actual_frame}` : ''
-    return { text: `✓${suffix}`, cls: 'text-[#2e8f7e] font-mono tabular', title: r.note || '执行成功' }
+    return { text: `✓${suffix}`, cls: 'text-[#5FB3BF] font-mono tabular', title: r.note || '执行成功' }
   }
   if (r.status === 'failed') {
-    return { text: '✕', cls: 'text-[#c96f6f] font-semibold', title: r.note || '执行失败' }
+    return { text: '✕', cls: 'text-[#E0435F] font-semibold', title: r.note || '执行失败' }
   }
   if (r.status === 'skipped') {
-    return { text: '跳过', cls: 'text-[#8ba09b]', title: r.note || '已跳过' }
+    return { text: '跳过', cls: 'text-[#9C8F93]', title: r.note || '已跳过' }
   }
-  return { text: r.status, cls: 'text-[#8ba09b]', title: r.note || '' }
+  return { text: r.status, cls: 'text-[#9C8F93]', title: r.note || '' }
 }
 
 function onGlobalKeydown(ev: KeyboardEvent): void {
@@ -285,24 +291,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 min-w-0">
-    <!-- Clean Header -->
-    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e2eae7]">
-      <div class="flex items-baseline gap-2 min-w-0">
-        <h2 class="text-[15px] font-semibold text-[#33424a] truncate">
-          {{ axis.meta.name || '未命名轴' }}
+  <section class="velvet-card px-4 pb-4 pt-0 min-w-0">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1 pt-3 pb-3 border-b border-[#3A2A30]">
+      <div class="flex items-baseline gap-2.5 min-w-0">
+        <h2 class="m-0 flex items-baseline gap-2.5">
+          <span class="serif text-[20px] leading-none">动作</span>
         </h2>
-        <span class="text-[12.5px] text-[#8ba09b] tabular shrink-0">
-          <template v-if="axis.meta.stage_code">{{ axis.meta.stage_code }} · </template>
-          {{ axis.actions.length }} 条
-          <template v-if="dirty"> · <span class="text-[#d9a441]">未保存</span></template>
-        </span>
+        <span class="num text-[13px] text-[#9C8F93]">{{ progressText }}</span>
+        <span v-if="dirty" class="text-[12px] text-[#E8B54A]">未保存</span>
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          class="btn-soft py-1.5 px-3 text-[12.5px]"
+          class="min-h-[34px] px-3 bg-transparent text-[#EDE6E3] border border-[#6A5058] text-[13px] cursor-pointer hover:bg-[#1E1520] transition-colors"
           title="在选中行后添加动作（帧号默认 +30）"
           @click="addAction(true)"
         >
@@ -310,7 +312,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="btn-ghost text-[12.5px]"
+          class="min-h-[34px] px-3 bg-transparent text-[#EDE6E3] border border-[#3A2A30] text-[13px] cursor-pointer hover:bg-[#1E1520] transition-colors"
           title="按帧号升序排列"
           @click="sortActionsByFrame"
         >
@@ -318,7 +320,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="btn-ghost text-[12.5px]"
+          class="min-h-[34px] px-3 bg-transparent text-[#9C8F93] border border-[#3A2A30] text-[13px] cursor-pointer hover:bg-[#1E1520] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           :disabled="!hasResults"
           title="清空本次运行状态标记"
           @click="clearResults"
@@ -329,7 +331,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Zero-overflow 7-Column Adaptive Table -->
-    <table class="w-full table-fixed border-collapse text-[13px]">
+    <table class="t w-full table-fixed border-collapse !text-[13px] border-t-0">
       <colgroup>
         <col class="w-8" />
         <col class="w-[78px]" />
@@ -340,14 +342,14 @@ onBeforeUnmount(() => {
         <col class="w-[82px]" />
       </colgroup>
       <thead>
-        <tr class="border-b border-[#e2eae7] text-[12px] text-[#8ba09b] font-medium select-none">
-          <th class="py-2 px-1 text-center font-medium" title="启用">启</th>
-          <th class="py-2 px-1.5 text-right font-medium">帧号</th>
-          <th class="py-2 px-1.5 text-left font-medium">操作</th>
-          <th class="py-2 px-1.5 text-left font-medium">目标</th>
-          <th class="py-2 px-1.5 text-left font-medium">备注</th>
-          <th class="py-2 px-1.5 text-right font-medium">状态</th>
-          <th class="py-2 px-1 text-right font-medium" />
+        <tr class="tw text-[12px] text-[#5FB3BF] font-normal tracking-[0.08em] select-none">
+          <th class="py-2 px-1 text-center font-normal border-b border-[#5FB3BF]" title="启用">启</th>
+          <th class="py-2 px-1.5 text-right font-normal border-b border-[#5FB3BF]">帧号</th>
+          <th class="py-2 px-1.5 text-left font-normal border-b border-[#5FB3BF]">操作</th>
+          <th class="py-2 px-1.5 text-left font-normal border-b border-[#5FB3BF]">目标</th>
+          <th class="py-2 px-1.5 text-left font-normal border-b border-[#5FB3BF]">备注</th>
+          <th class="py-2 px-1.5 text-right font-normal border-b border-[#5FB3BF]">状态</th>
+          <th class="py-2 px-1 text-right font-normal border-b border-[#5FB3BF]" />
         </tr>
       </thead>
 
@@ -356,12 +358,12 @@ onBeforeUnmount(() => {
           <tr
             class="group transition-colors"
             :class="[
-              expandedIds[action.id] ? 'border-b-0' : 'border-b border-[#e2eae7] last:border-b-0',
+              expandedIds[action.id] ? 'border-b-0' : 'border-b border-dashed border-[#33252B] last:border-b-0',
               isRowExecuting(action.id)
-                ? 'bg-[#faf0db]/80'
+                ? 'bg-[#2A2119]/80'
                 : selectedActionId === action.id
-                  ? 'bg-[#e3f4f0]/40'
-                  : 'hover:bg-[#f7faf9]',
+                  ? 'bg-[#1E1520]'
+                  : 'hover:bg-[#1A1219]',
               !action.enabled ? 'opacity-45' : '',
             ]"
             @click="selectRow(action.id)"
@@ -371,7 +373,7 @@ onBeforeUnmount(() => {
               <input
                 v-model="action.enabled"
                 type="checkbox"
-                class="w-3.5 h-3.5 accent-[#4fb3a0] cursor-pointer align-middle"
+                class="w-3.5 h-3.5 accent-[#5FB3BF] cursor-pointer align-middle"
                 @change="onEdit"
               />
             </td>
@@ -382,13 +384,13 @@ onBeforeUnmount(() => {
                 v-model.number="action.frame"
                 type="number"
                 min="0"
-                class="cell-input font-mono font-semibold text-[#2e8f7e] text-right tabular"
+                class="cell-input font-mono font-semibold text-[#5FB3BF] text-right tabular"
                 @input="onEdit"
               />
               <button
                 v-if="action.frame_end != null"
                 type="button"
-                class="block w-full text-right pr-1.5 -mt-0.5 font-mono text-[11px] leading-tight text-[#8ba09b] hover:text-[#2e8f7e] bg-transparent border-0 cursor-pointer tabular"
+                class="block w-full text-right pr-1.5 -mt-0.5 font-mono text-[11px] leading-tight text-[#9C8F93] hover:text-[#5FB3BF] bg-transparent border-0 cursor-pointer tabular"
                 title="点击编辑截止帧"
                 @click.stop="toggleExpand(action.id, 'frame_end')"
               >
@@ -400,7 +402,7 @@ onBeforeUnmount(() => {
             <td class="py-1.5 px-1 align-middle">
               <button
                 type="button"
-                class="w-full text-left px-1.5 py-1 rounded-md font-semibold text-[13px] bg-transparent border-0 hover:bg-[#edf4f1] transition-colors cursor-pointer whitespace-nowrap"
+                class="w-full text-left px-1.5 py-1  font-semibold text-[13px] bg-transparent border-0 hover:bg-[#2A1E24] transition-colors cursor-pointer whitespace-nowrap"
                 :class="kindMeta(action.kind).color"
                 title="点击切换操作类型"
                 @click="toggleKindMenu(action, $event)"
@@ -416,20 +418,20 @@ onBeforeUnmount(() => {
                 <input
                   v-model="action.unit"
                   class="cell-input flex-1 min-w-0"
-                  placeholder="干员名"
+                  placeholder="单位名"
                   @input="onEdit"
                 />
                 <input
                   :value="action.pos ?? ''"
-                  class="cell-input w-[46px] shrink-0 font-mono uppercase text-center text-[#33424a]"
+                  class="cell-input w-[46px] shrink-0 font-mono uppercase text-center text-[#EDE6E3]"
                   placeholder="坐标"
                   title="部署坐标（如 D2，也可展开右侧地图点击格子填入）"
                   @input="onPosInput(action, $event)"
                 />
                 <button
                   type="button"
-                  class="shrink-0 px-1.5 py-1 rounded-md text-[12.5px] font-medium bg-transparent border-0 hover:bg-[#edf4f1] transition-colors cursor-pointer whitespace-nowrap"
-                  :class="action.dir ? 'text-[#33424a]' : 'text-[#aabbb6]'"
+                  class="shrink-0 px-1.5 py-1  text-[12.5px] font-medium bg-transparent border-0 hover:bg-[#2A1E24] transition-colors cursor-pointer whitespace-nowrap"
+                  :class="action.dir ? 'text-[#EDE6E3]' : 'text-[#7A6A70]'"
                   title="点击打开十字方向选择器"
                   @click="toggleDirMenu(action, $event)"
                 >
@@ -445,14 +447,14 @@ onBeforeUnmount(() => {
                 <input
                   v-model="action.unit"
                   class="cell-input flex-1 min-w-0"
-                  placeholder="干员名"
+                  placeholder="单位名"
                   @input="onEdit"
                 />
                 <input
                   :value="action.pos ?? ''"
-                  class="cell-input w-[54px] shrink-0 font-mono uppercase text-center text-[#33424a]"
+                  class="cell-input w-[54px] shrink-0 font-mono uppercase text-center text-[#EDE6E3]"
                   placeholder="自动"
-                  title="坐标（留空则自动查找场上干员）"
+                  title="坐标（留空则自动查找场上单位）"
                   @input="onPosInput(action, $event)"
                 />
               </div>
@@ -463,10 +465,10 @@ onBeforeUnmount(() => {
                   v-for="s in [1, 2]"
                   :key="s"
                   type="button"
-                  class="px-1.5 py-0.5 rounded-md text-[12.5px] font-medium border-0 transition-colors cursor-pointer whitespace-nowrap"
+                  class="px-1.5 py-0.5  text-[12.5px] font-medium border-0 transition-colors cursor-pointer whitespace-nowrap"
                   :class="(action.speed ?? 2) === s
-                    ? 'text-white bg-[#6b8fb5]'
-                    : 'text-[#6b8fb5] bg-[#e8eef5]/70 hover:bg-[#dbe5f0]'"
+                    ? 'text-[#0D0A0E] bg-[#5FB3BF]'
+                    : 'text-[#5FB3BF] bg-[#173036]/70 hover:bg-[#1F3B41]'"
                   :title="`切到 ${s} 倍速`"
                   @click.stop="setSpeed(action, s)"
                 >
@@ -479,7 +481,7 @@ onBeforeUnmount(() => {
                 <template v-if="action.rate_mode === 'manual'">
                   <button
                     type="button"
-                    class="shrink-0 px-1.5 py-0.5 rounded-md text-[12.5px] font-medium text-[#2e8f7e] bg-[#e3f4f0]/75 hover:bg-[#d3ede7] border-0 transition-colors cursor-pointer whitespace-nowrap"
+                    class="shrink-0 px-1.5 py-0.5  text-[12.5px] font-medium text-[#5FB3BF] bg-[#173036]/75 hover:bg-[#1F3B41] border-0 transition-colors cursor-pointer whitespace-nowrap"
                     title="点击切回自动回费"
                     @click.stop="toggleRateMode(action)"
                   >
@@ -491,16 +493,16 @@ onBeforeUnmount(() => {
                       type="number"
                       step="1"
                       placeholder="50"
-                      class="cell-input w-14 font-mono text-right tabular text-[#33424a]"
+                      class="cell-input w-14 font-mono text-right tabular text-[#EDE6E3]"
                       @input="onRatePercentInput(action, $event)"
                     />
-                    <span class="text-[12px] text-[#8ba09b] font-mono select-none -ml-0.5">%</span>
+                    <span class="text-[12px] text-[#9C8F93] font-mono select-none -ml-0.5">%</span>
                   </div>
                 </template>
                 <button
                   v-else
                   type="button"
-                  class="px-1.5 py-0.5 rounded-md text-[12.5px] font-medium text-[#2e8f7e] hover:bg-[#e3f4f0]/75 bg-transparent border-0 transition-colors cursor-pointer whitespace-nowrap"
+                  class="px-1.5 py-0.5  text-[12.5px] font-medium text-[#5FB3BF] hover:bg-[#173036]/75 bg-transparent border-0 transition-colors cursor-pointer whitespace-nowrap"
                   title="点击切换为手动回费百分比"
                   @click.stop="toggleRateMode(action)"
                 >
@@ -511,13 +513,13 @@ onBeforeUnmount(() => {
               <!-- pause -->
               <span
                 v-else-if="action.kind === 'pause'"
-                class="block px-1.5 text-[12.5px] text-[#8ba09b] truncate"
+                class="block px-1.5 text-[12.5px] text-[#9C8F93] truncate"
               >
                 停在此帧，等待手动恢复
               </span>
 
               <!-- noop -->
-              <span v-else class="block px-1.5 text-[12.5px] text-[#a3b3ae] truncate">
+              <span v-else class="block px-1.5 text-[12.5px] text-[#8A7A80] truncate">
                 占位记录
               </span>
             </td>
@@ -528,7 +530,7 @@ onBeforeUnmount(() => {
                 <button
                   v-if="action.when"
                   type="button"
-                  class="shrink-0 max-w-[55%] truncate text-[11.5px] font-mono text-[#b58325] hover:text-[#8f6416] bg-transparent border-0 p-0 cursor-pointer"
+                  class="shrink-0 max-w-[55%] truncate text-[11.5px] font-mono text-[#E8B54A] hover:text-[#8f6416] bg-transparent border-0 p-0 cursor-pointer"
                   :title="`执行条件：${action.when}（点击编辑）`"
                   @click.stop="toggleExpand(action.id, 'when')"
                 >
@@ -536,7 +538,7 @@ onBeforeUnmount(() => {
                 </button>
                 <input
                   v-model="action.note"
-                  class="cell-input flex-1 min-w-0 text-[#6b7f7b]"
+                  class="cell-input flex-1 min-w-0 text-[#C9B9BE]"
                   placeholder="备注"
                   @input="onEdit"
                 />
@@ -566,13 +568,13 @@ onBeforeUnmount(() => {
               >
                 <button
                   type="button"
-                  class="p-1 rounded transition-colors cursor-pointer bg-transparent border-0"
+                  class="p-1 transition-colors cursor-pointer bg-transparent border-0"
                   :class="
                     expandedIds[action.id]
-                      ? 'text-[#2e8f7e] bg-[#e3f4f0]'
+                      ? 'text-[#5FB3BF] bg-[#173036]'
                       : hasExtraConfig(action)
-                        ? 'text-[#c28b27] hover:bg-[#faf0db]'
-                        : 'text-[#8ba09b] hover:text-[#2e8f7e] hover:bg-[#edf4f1]'
+                        ? 'text-[#E8B54A] hover:bg-[#2A2119]'
+                        : 'text-[#9C8F93] hover:text-[#5FB3BF] hover:bg-[#2A1E24]'
                   "
                   title="展开编辑简称、截止帧与执行条件"
                   @click.stop="toggleExpand(action.id)"
@@ -581,7 +583,7 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="button"
-                  class="p-1 rounded text-[#8ba09b] hover:text-[#2e8f7e] hover:bg-[#edf4f1] transition-colors cursor-pointer bg-transparent border-0"
+                  class="p-1 text-[#9C8F93] hover:text-[#5FB3BF] hover:bg-[#2A1E24] transition-colors cursor-pointer bg-transparent border-0"
                   title="复制此行"
                   @click.stop="duplicateAction(action.id)"
                 >
@@ -589,7 +591,7 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="button"
-                  class="p-1 rounded text-[#8ba09b] hover:text-[#c96f6f] hover:bg-[#f9e9e9] transition-colors cursor-pointer bg-transparent border-0"
+                  class="p-1 text-[#9C8F93] hover:text-[#E0435F] hover:bg-[#2A1218] transition-colors cursor-pointer bg-transparent border-0"
                   title="删除此行"
                   @click.stop="removeAction(action.id)"
                 >
@@ -602,7 +604,7 @@ onBeforeUnmount(() => {
           <!-- Smooth Expandable Inline Sub-row: frame_end & when condition + presets -->
           <tr
             v-if="expandedIds[action.id]"
-            class="border-b border-[#e2eae7] bg-[#f7faf9]/90"
+            class="border-b border-[#3A2A30] bg-[#1A1219]/90"
             @click="selectRow(action.id)"
           >
             <td colspan="7" class="px-4 py-2.5">
@@ -610,7 +612,7 @@ onBeforeUnmount(() => {
                 <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
                   <!-- alias (deploy only) -->
                   <div v-if="action.kind === 'deploy'" class="flex items-center gap-2">
-                    <span class="text-[12px] text-[#8ba09b] shrink-0">简称</span>
+                    <span class="text-[12px] text-[#9C8F93] shrink-0">简称</span>
                     <input
                       :id="`detail-alias-${action.id}`"
                       :value="action.alias ?? ''"
@@ -619,12 +621,11 @@ onBeforeUnmount(() => {
                       class="paper-input w-28 py-1 px-2 text-[12.5px]"
                       @input="onAliasInput(action, $event)"
                     />
-                    <span class="text-[11.5px] text-[#a3b3ae]">技能 / 撤退可用简称指代</span>
                   </div>
 
                   <!-- frame_end -->
                   <div class="flex items-center gap-2">
-                    <span class="text-[12px] text-[#8ba09b] shrink-0">截止帧</span>
+                    <span class="text-[12px] text-[#9C8F93] shrink-0">截止帧</span>
                     <input
                       :id="`detail-frame_end-${action.id}`"
                       :value="action.frame_end ?? ''"
@@ -634,7 +635,6 @@ onBeforeUnmount(() => {
                       class="paper-input w-20 py-1 px-2 font-mono text-right text-[12.5px] tabular"
                       @input="onFrameEndInput(action, $event)"
                     />
-                    <span class="text-[11.5px] text-[#a3b3ae]">区间重试末帧（留空仅单帧）</span>
                   </div>
 
                   <!-- late_spawn (skill / retreat, deploy_area_first off) -->
@@ -649,26 +649,25 @@ onBeforeUnmount(() => {
                       type="checkbox"
                       @change="scheduleAxisSync()"
                     />
-                    <span class="text-[12px] text-[#33424a] shrink-0">目标帧才出现</span>
-                    <span class="text-[11.5px] text-[#a3b3ae]">召唤物等还没上场的对象勾上</span>
+                    <span class="text-[12px] text-[#EDE6E3] shrink-0">目标帧才出现</span>
                   </label>
 
                   <!-- when expression -->
                   <div v-if="CONDITIONS_ENABLED" class="flex items-center gap-2 flex-1 min-w-[220px]">
-                    <span class="text-[12px] text-[#8ba09b] shrink-0">执行条件</span>
+                    <span class="text-[12px] text-[#9C8F93] shrink-0">执行条件</span>
                     <div class="relative flex-1 min-w-0 flex items-center">
                       <input
                         :id="`detail-when-${action.id}`"
                         :value="action.when ?? ''"
                         type="text"
                         placeholder="留空无条件，如 hp_cur < 100 或 cost >= 15"
-                        class="paper-input w-full py-1 px-2.5 pr-7 font-mono text-[12px] text-[#b58325]"
+                        class="paper-input w-full py-1 px-2.5 pr-7 font-mono text-[12px] text-[#E8B54A]"
                         @input="onWhenInput(action, $event)"
                       />
                       <button
                         v-if="action.when"
                         type="button"
-                        class="absolute right-1.5 p-0.5 text-[#8ba09b] hover:text-[#c96f6f] bg-transparent border-0 cursor-pointer"
+                        class="absolute right-1.5 p-0.5 text-[#9C8F93] hover:text-[#E0435F] bg-transparent border-0 cursor-pointer"
                         title="清空条件"
                         @click="applyPreset(action, '')"
                       >
@@ -680,7 +679,6 @@ onBeforeUnmount(() => {
 
                 <!-- Quick Presets -->
                 <div v-if="CONDITIONS_ENABLED" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
-                  <span class="text-[#8ba09b]">快捷条件：</span>
                   <button
                     v-for="p in CONDITION_PRESETS"
                     :key="p.expr"
@@ -688,8 +686,8 @@ onBeforeUnmount(() => {
                     class="bg-transparent border-0 p-0 cursor-pointer transition-colors"
                     :class="
                       action.when === p.expr
-                        ? 'text-[#2e8f7e] font-semibold'
-                        : 'text-[#6b7f7b] hover:text-[#2e8f7e]'
+                        ? 'text-[#5FB3BF] font-semibold'
+                        : 'text-[#C9B9BE] hover:text-[#5FB3BF]'
                     "
                     :title="p.expr"
                     @click="applyPreset(action, p.expr)"
@@ -704,7 +702,7 @@ onBeforeUnmount(() => {
 
         <!-- Empty State -->
         <tr v-if="axis.actions.length === 0">
-          <td colspan="7" class="py-12 text-center text-[#8ba09b]">
+          <td colspan="7" class="py-12 text-center text-[#9C8F93]">
             <p class="text-[13px] mb-3">当前轴还没有动作</p>
             <button type="button" class="btn-soft text-[13px]" @click="addAction(false)">
               + 添加第一条动作
@@ -719,7 +717,7 @@ onBeforeUnmount(() => {
       <!-- Action Kind Popup Menu -->
       <div
         v-if="popup?.type === 'kind' && popupAction"
-        class="fixed z-50 w-[224px] bg-white rounded-xl shadow-popover border border-[#e2eae7] p-1.5 space-y-0.5"
+        class="fixed z-50 w-[224px] bg-[#17111A] shadow-popover border border-[#3A2A30] p-1.5 space-y-0.5"
         :style="{ top: `${popup.top}px`, left: `${popup.left}px` }"
         @click.stop
       >
@@ -727,25 +725,25 @@ onBeforeUnmount(() => {
           v-for="opt in ACTION_KIND_OPTIONS"
           :key="opt.value"
           type="button"
-          class="w-full text-left px-2.5 py-1.5 rounded-lg flex items-baseline justify-between gap-2 transition-colors border-0 cursor-pointer"
+          class="w-full text-left px-2.5 py-1.5  flex items-baseline justify-between gap-2 transition-colors border-0 cursor-pointer"
           :class="
             popupAction.kind === opt.value
-              ? 'bg-[#e3f4f0]/75'
-              : 'bg-transparent hover:bg-[#f3f7f6]'
+              ? 'bg-[#173036]/75'
+              : 'bg-transparent hover:bg-[#2A1E24]'
           "
           @click="chooseKind(popupAction, opt.value)"
         >
           <span class="text-[13px] font-semibold shrink-0" :class="opt.color">
             {{ opt.label }}
           </span>
-          <span class="text-[11px] text-[#8ba09b] truncate">{{ opt.desc }}</span>
+          <span class="text-[11px] text-[#9C8F93] truncate">{{ opt.desc }}</span>
         </button>
       </div>
 
       <!-- Crosshair Direction Picker (↑ / ← 无 → / ↓) -->
       <div
         v-if="popup?.type === 'dir' && popupAction"
-        class="fixed z-50 w-[148px] bg-white rounded-xl shadow-popover border border-[#e2eae7] p-2"
+        class="fixed z-50 w-[148px] bg-[#17111A] shadow-popover border border-[#3A2A30] p-2"
         :style="{ top: `${popup.top}px`, left: `${popup.left}px` }"
         @click.stop
       >
@@ -753,40 +751,40 @@ onBeforeUnmount(() => {
           <span />
           <button
             type="button"
-            class="h-10 rounded-lg text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
+            class="h-10  text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
             :class="
               popupAction.dir === 'up'
-                ? 'bg-[#e3f4f0] text-[#2e8f7e] font-semibold'
-                : 'bg-[#f6f9f8] text-[#33424a] hover:bg-[#e3f4f0]/60'
+                ? 'bg-[#173036] text-[#5FB3BF] font-semibold'
+                : 'bg-[#120D14] text-[#EDE6E3] hover:bg-[#173036]/60'
             "
             @click="chooseDir(popupAction, 'up')"
           >
             <span>↑</span>
-            <span class="text-[10px] text-[#8ba09b]">上</span>
+            <span class="text-[10px] text-[#9C8F93]">上</span>
           </button>
           <span />
 
           <button
             type="button"
-            class="h-10 rounded-lg text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
+            class="h-10  text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
             :class="
               popupAction.dir === 'left'
-                ? 'bg-[#e3f4f0] text-[#2e8f7e] font-semibold'
-                : 'bg-[#f6f9f8] text-[#33424a] hover:bg-[#e3f4f0]/60'
+                ? 'bg-[#173036] text-[#5FB3BF] font-semibold'
+                : 'bg-[#120D14] text-[#EDE6E3] hover:bg-[#173036]/60'
             "
             @click="chooseDir(popupAction, 'left')"
           >
             <span>←</span>
-            <span class="text-[10px] text-[#8ba09b]">左</span>
+            <span class="text-[10px] text-[#9C8F93]">左</span>
           </button>
 
           <button
             type="button"
-            class="h-10 rounded-lg text-[12px] font-medium border-0 cursor-pointer transition-colors flex items-center justify-center"
+            class="h-10  text-[12px] font-medium border-0 cursor-pointer transition-colors flex items-center justify-center"
             :class="
               popupAction.dir == null
-                ? 'bg-[#e3f4f0] text-[#2e8f7e] font-semibold'
-                : 'bg-transparent text-[#8ba09b] hover:bg-[#f3f7f6]'
+                ? 'bg-[#173036] text-[#5FB3BF] font-semibold'
+                : 'bg-transparent text-[#9C8F93] hover:bg-[#2A1E24]'
             "
             title="不指定朝向"
             @click="chooseDir(popupAction, null)"
@@ -796,31 +794,31 @@ onBeforeUnmount(() => {
 
           <button
             type="button"
-            class="h-10 rounded-lg text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
+            class="h-10  text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
             :class="
               popupAction.dir === 'right'
-                ? 'bg-[#e3f4f0] text-[#2e8f7e] font-semibold'
-                : 'bg-[#f6f9f8] text-[#33424a] hover:bg-[#e3f4f0]/60'
+                ? 'bg-[#173036] text-[#5FB3BF] font-semibold'
+                : 'bg-[#120D14] text-[#EDE6E3] hover:bg-[#173036]/60'
             "
             @click="chooseDir(popupAction, 'right')"
           >
             <span>→</span>
-            <span class="text-[10px] text-[#8ba09b]">右</span>
+            <span class="text-[10px] text-[#9C8F93]">右</span>
           </button>
 
           <span />
           <button
             type="button"
-            class="h-10 rounded-lg text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
+            class="h-10  text-[13px] font-medium border-0 cursor-pointer transition-colors flex flex-col items-center justify-center leading-none gap-0.5"
             :class="
               popupAction.dir === 'down'
-                ? 'bg-[#e3f4f0] text-[#2e8f7e] font-semibold'
-                : 'bg-[#f6f9f8] text-[#33424a] hover:bg-[#e3f4f0]/60'
+                ? 'bg-[#173036] text-[#5FB3BF] font-semibold'
+                : 'bg-[#120D14] text-[#EDE6E3] hover:bg-[#173036]/60'
             "
             @click="chooseDir(popupAction, 'down')"
           >
             <span>↓</span>
-            <span class="text-[10px] text-[#8ba09b]">下</span>
+            <span class="text-[10px] text-[#9C8F93]">下</span>
           </button>
           <span />
         </div>

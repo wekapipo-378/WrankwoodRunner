@@ -4,14 +4,13 @@ import { onMounted, ref } from 'vue'
 import { api, type FrameOverlayConfig } from '../api/client'
 import { pushToast } from '../stores/wwrStore'
 
-// 帧数浮窗：显示开关、字号、透明度、四项信息开关、贴在哪个角（F7 也能开关）
+// 帧数浮窗：显示开关、字号、透明度、三项信息开关、贴在哪个角（F7 也能开关）
 const cfg = ref<FrameOverlayConfig>({
   enabled: false,
   font_px: 22,
   alpha: 0.85,
   show_frame: true,
-  show_phase: true,
-  show_speed: true,
+  show_time: true,
   show_log: true,
   corner: 'top_left',
 })
@@ -48,10 +47,9 @@ async function save(patch: Partial<FrameOverlayConfig> = {}): Promise<void> {
 
 onMounted(load)
 
-const items: Array<{ key: 'show_frame' | 'show_phase' | 'show_speed' | 'show_log'; label: string }> = [
+const items: Array<{ key: 'show_frame' | 'show_time' | 'show_log'; label: string }> = [
   { key: 'show_frame', label: '当前帧' },
-  { key: 'show_phase', label: '相位' },
-  { key: 'show_speed', label: '倍速' },
+  { key: 'show_time', label: '时间' },
   { key: 'show_log', label: '运行日志' },
 ]
 
@@ -61,51 +59,116 @@ const corners: Array<{ value: FrameOverlayConfig['corner']; label: string }> = [
   { value: 'bottom_left', label: '左下' },
   { value: 'bottom_right', label: '右下' },
 ]
+
+function toggleItem(key: 'show_frame' | 'show_time' | 'show_log'): void {
+  if (loading.value || saving.value) return
+  cfg.value[key] = !cfg.value[key]
+  void save()
+}
+
+function pickCorner(corner: FrameOverlayConfig['corner']): void {
+  if (cfg.value.corner === corner) return
+  cfg.value.corner = corner
+  void save()
+}
+
+function stepFont(delta: number): void {
+  const next = Math.max(10, Math.min(64, Number(cfg.value.font_px) + delta))
+  if (next === cfg.value.font_px) return
+  cfg.value.font_px = next
+  void save()
+}
+
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-3">
-    <div class="flex items-center justify-between">
-      <h3 class="text-[15px] font-semibold text-[#33424a]">帧数浮窗</h3>
+  <div class="px-[18px] py-3.5 border-b border-dashed border-[#33252B] md:border-b-0 md:border-r flex flex-col gap-2.5">
+    <div class="flex justify-between items-center gap-2.5">
+      <span class="text-[15px]">帧数浮窗</span>
       <label class="switch">
         <input
           v-model="cfg.enabled"
           type="checkbox"
           :disabled="loading || saving"
+          aria-label="帧数浮窗"
           @change="save()"
         />
         <span class="slider" />
       </label>
     </div>
 
-    <label class="flex items-center justify-between gap-3">
-      <span class="text-[13.5px] font-medium text-[#33424a]">位置</span>
-      <select
-        v-model="cfg.corner"
-        class="paper-select w-24"
+    <!-- 显示开关 -->
+    <div class="flex flex-wrap gap-1.5 transition-opacity" :class="cfg.enabled ? 'opacity-100' : 'opacity-45'">
+      <button
+        v-for="it in items"
+        :key="it.key"
+        type="button"
+        class="px-2.5 py-1.5 text-[13px] border cursor-pointer transition-colors disabled:opacity-45"
+        :class="
+          cfg[it.key]
+            ? 'border-[#5FB3BF] text-[#5FB3BF] bg-transparent'
+            : 'border-[#4C3A41] text-[#9C8F93] bg-transparent hover:text-[#EDE6E3]'
+        "
+        :aria-pressed="cfg[it.key]"
         :disabled="loading || saving"
-        @change="save()"
+        @click="toggleItem(it.key)"
       >
-        <option v-for="c in corners" :key="c.value" :value="c.value">{{ c.label }}</option>
-      </select>
-    </label>
+        {{ it.label }}
+      </button>
+    </div>
 
-    <label class="flex items-center justify-between gap-3">
-      <span class="text-[13.5px] font-medium text-[#33424a]">字号</span>
-      <input
-        v-model.number="cfg.font_px"
-        type="number"
-        min="10"
-        max="64"
-        step="1"
-        class="paper-input font-mono w-24 text-right"
-        :disabled="loading || saving"
-        @change="save()"
-      />
-    </label>
+    <!-- 位置 -->
+    <div class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93] transition-opacity" :class="cfg.enabled ? 'opacity-100' : 'opacity-45'">
+      位置
+      <div class="flex">
+        <button
+          v-for="c in corners"
+          :key="c.value"
+          type="button"
+          class="flex-1 min-h-[34px] text-[13px] border -ml-px first:ml-0 cursor-pointer transition-colors disabled:opacity-45"
+          :class="
+            cfg.corner === c.value
+              ? 'bg-[#2A1E24] text-[#EDE6E3] border-[#6A5058] relative z-10'
+              : 'bg-transparent text-[#9C8F93] border-[#3A2A30] hover:text-[#EDE6E3]'
+          "
+          :aria-pressed="cfg.corner === c.value"
+          :disabled="loading || saving"
+          @click="pickCorner(c.value)"
+        >
+          {{ c.label }}
+        </button>
+      </div>
+    </div>
 
-    <label class="flex items-center justify-between gap-3">
-      <span class="text-[13.5px] font-medium text-[#33424a]">透明度</span>
+    <!-- 字号 -->
+    <div class="flex items-center justify-between gap-2 text-[13px] text-[#9C8F93] transition-opacity" :class="cfg.enabled ? 'opacity-100' : 'opacity-45'">
+      <span>字号</span>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="w-8 h-8 bg-transparent border border-[#4C3A41] text-[#EDE6E3] text-[16px] cursor-pointer disabled:opacity-45"
+          aria-label="字号减小"
+          :disabled="loading || saving || cfg.font_px <= 10"
+          @click="stepFont(-1)"
+        >
+          −
+        </button>
+        <span class="num min-w-[28px] text-center text-[#EDE6E3]">{{ cfg.font_px }}</span>
+        <button
+          type="button"
+          class="w-8 h-8 bg-transparent border border-[#4C3A41] text-[#EDE6E3] text-[16px] cursor-pointer disabled:opacity-45"
+          aria-label="字号增大"
+          :disabled="loading || saving || cfg.font_px >= 64"
+          @click="stepFont(1)"
+        >
+          +
+        </button>
+      </div>
+    </div>
+
+    <!-- 透明度 -->
+    <div class="flex items-center justify-between gap-2 text-[13px] text-[#9C8F93] transition-opacity" :class="cfg.enabled ? 'opacity-100' : 'opacity-45'">
+      <span>透明度</span>
       <div class="flex items-center gap-2">
         <input
           v-model.number="cfg.alpha"
@@ -113,32 +176,15 @@ const corners: Array<{ value: FrameOverlayConfig['corner']; label: string }> = [
           min="0.15"
           max="1"
           step="0.05"
-          class="w-32"
+          class="w-28 accent-[#E0435F] cursor-pointer"
           :disabled="loading || saving"
+          aria-label="透明度"
           @change="save()"
         />
-        <span class="text-[12.5px] font-mono text-[#33424a] w-10 text-right">
+        <span class="num text-[12.5px] text-[#EDE6E3] min-w-[40px] text-right">
           {{ Math.round(cfg.alpha * 100) }}%
         </span>
       </div>
-    </label>
-
-    <label
-      v-for="it in items"
-      :key="it.key"
-      class="flex items-center justify-between gap-3"
-    >
-      <span class="text-[13.5px] font-medium text-[#33424a]">{{ it.label }}</span>
-      <label class="switch">
-        <input
-          v-model="cfg[it.key]"
-          type="checkbox"
-          :disabled="loading || saving"
-          @change="save()"
-        />
-        <span class="slider" />
-      </label>
-    </label>
-
-  </section>
+    </div>
+  </div>
 </template>

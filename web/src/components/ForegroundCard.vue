@@ -8,17 +8,9 @@ const cfg = ref<ForegroundPolicy>({ policy: 'pause' })
 const loading = ref(false)
 const saving = ref(false)
 
-const options: { value: ForegroundPolicy['policy']; label: string; hint: string }[] = [
-  {
-    value: 'pause',
-    label: '暂停',
-    hint: 'WWR 不点不按，停下等你：把游戏切回来后按 F5 或网页「继续」',
-  },
-  {
-    value: 'focus',
-    label: '提到前台',
-    hint: '先把游戏切回最前面再点；切不回来就照「暂停」处理',
-  },
+const options: { value: ForegroundPolicy['policy']; label: string }[] = [
+  { value: 'pause', label: '暂停等我' },
+  { value: 'focus', label: '提到前台' },
 ]
 
 async function load(): Promise<void> {
@@ -45,36 +37,48 @@ async function save(): Promise<void> {
   }
 }
 
+function choose(policy: ForegroundPolicy['policy']): void {
+  if (cfg.value.policy === policy) return
+  cfg.value.policy = policy
+  void save()
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-3">
-    <div>
-      <h3 class="text-[15px] font-semibold text-[#33424a]">游戏不在前台时</h3>
-      <p class="text-[12.5px] text-[#6b7a82] mt-1">
-        战斗里每次点屏幕、按键前都会看一眼游戏在不在最前面。两种都不会晚帧执行：赶不上的动作照样判失败。
-      </p>
-    </div>
-
-    <label
-      v-for="opt in options"
-      :key="opt.value"
-      class="flex items-start gap-2.5 cursor-pointer"
+  <div class="px-[18px] py-3.5 border-b border-dashed border-[#33252B] md:border-b-0 md:border-r flex flex-col gap-3">
+    <span class="text-[15px]">游戏不在前台时</span>
+    <div
+      class="flex flex-col flex-1 border border-[#3A2A30]"
+      role="radiogroup"
+      aria-label="游戏不在前台时"
     >
-      <input
-        v-model="cfg.policy"
-        type="radio"
-        name="foreground-policy"
-        :value="opt.value"
-        class="mt-1"
+      <button
+        v-for="opt in options"
+        :key="opt.value"
+        type="button"
+        role="radio"
+        :aria-checked="cfg.policy === opt.value"
+        class="flex-1 min-h-[52px] flex items-center justify-between gap-3 px-3.5 text-left text-[14px] border-0 border-b border-[#33252B] last:border-b-0 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+        :class="
+          cfg.policy === opt.value
+            ? 'bg-[#2A1218] text-[#EDE6E3]'
+            : 'bg-transparent text-[#9C8F93] hover:bg-[#1E1520] hover:text-[#EDE6E3]'
+        "
         :disabled="loading || saving"
-        @change="save"
-      />
-      <span>
-        <span class="text-[13.5px] font-medium text-[#33424a]">{{ opt.label }}</span>
-        <span class="block text-[12.5px] text-[#6b7a82]">{{ opt.hint }}</span>
-      </span>
-    </label>
-  </section>
+        @click="choose(opt.value)"
+      >
+        <span>{{ opt.label }}</span>
+        <span
+          class="w-3.5 h-3.5 shrink-0 border"
+          :class="
+            cfg.policy === opt.value
+              ? 'border-[#E0435F] bg-[#E0435F] shadow-[inset_0_0_0_3px_#2A1218]'
+              : 'border-[#6A5058] bg-transparent'
+          "
+        />
+      </button>
+    </div>
+  </div>
 </template>

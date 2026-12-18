@@ -102,9 +102,9 @@ class ClockPump:
             capture_bus.subscribe_ticks(maxsize=256) if capture_bus is not None else None
         )
 
-        self._clock_mode: ClockMode = "cost_bar"
+        self._clock_mode: ClockMode = "hybrid"
         self._clock: FrameClock = create_clock(
-            "cost_bar", rate_percent=100.0, rate_candidates=list(PREVIEW_RATES), require_hud=True
+            "hybrid", rate_percent=100.0, rate_candidates=list(PREVIEW_RATES), require_hud=True
         )
         self._clock.arm(0)
         # 中途切记帧方式：新钟先放这里，旧钟接着记，等一张能交接的图再换（见 switch_clock）

@@ -727,11 +727,10 @@ class TestAxisRecorderUnitButtons:
         assert rec.wait_judges()
         assert h["emitted"] == []
 
-    def test_click_retreat_button_and_card_back_records_retreat(self) -> None:
+    def test_click_retreat_button_records_without_card_back(self) -> None:
         h = self._harness()
         self._with_deployed(h)
         self._select(h, frame=450)
-        h["verifier"].present = True
         self._click(h, self.RETREAT)
         _set_hud(h["store"], 451, seq=11, bullet=False)
         assert h["recorder"].wait_judges()
@@ -739,7 +738,7 @@ class TestAxisRecorderUnitButtons:
         assert (act.kind, act.frame, act.unit, act.pos) == ("retreat", 450, "桃金娘", "D2")
         assert "D2" not in h["recorder"].deployed_map
 
-    def test_click_retreat_but_card_not_back_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_retreat_does_not_require_card_back(self, caplog: pytest.LogCaptureFixture) -> None:
         h = self._harness()
         self._with_deployed(h)
         self._select(h, frame=450)
@@ -748,9 +747,61 @@ class TestAxisRecorderUnitButtons:
             self._click(h, self.RETREAT)
             _set_hud(h["store"], 451, seq=11, bullet=False)
             assert h["recorder"].wait_judges()
-        assert h["emitted"] == []
-        assert h["recorder"].deployed_map["D2"] == "桃金娘"
-        assert "卡回到待部署区" in caplog.text
+        assert [(a.kind, a.unit) for a in h["emitted"]] == [("retreat", "桃金娘")]
+        assert "D2" not in h["recorder"].deployed_map
+        assert "卡回到待部署区" not in caplog.text
+
+    def test_selected_unit_identified_at_selection_not_when_pressing_key(self) -> None:
+        # 没地图时：点选进子弹时间就读面板名字；之后按 Q 不再临时认字
+        ocr = _FakeLineOcr("桃金娘")
+        h = self._harness(with_projector=False, ocr_service=ocr)
+        h["store"].add_deployed(DeployedUnit(unit="桃金娘"))
+        _set_hud(h["store"], 299, seq=9, bullet=False)
+        x, y = h["geom"].content_px_to_screen(400, 400)
+        rec: AxisRecorder = h["recorder"]
+        rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
+        rec.process_event(RawInputEvent("lbutton_up", x=x, y=y))
+        _set_hud(h["store"], 300, seq=10, bullet=True)
+        assert _wait_until(lambda: rec._selected_unit == "桃金娘")
+        assert len(ocr.calls) == 1
+        ocr.calls.clear()
+        rec.process_event(RawInputEvent("key_down", vk=VK_Q))
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert rec.wait_judges()
+        assert [(a.kind, a.unit) for a in h["emitted"]] == [("retreat", "桃金娘")]
+        assert ocr.calls == []
+
+    def test_selected_unit_prefers_ocr_over_deployed_map(self) -> None:
+        # 先 OCR 读面板名字：面板上认出来的人优先于已部署表里的记录
+        ocr = _FakeLineOcr("银灰")
+        h = self._harness(ocr_service=ocr)
+        h["recorder"]._deployed_map["D2"] = "桃金娘"
+        self._select(h)
+        rec: AxisRecorder = h["recorder"]
+        assert _wait_until(lambda: rec._selected_unit == "银灰")
+        assert len(ocr.calls) >= 1
+        ocr.calls.clear()
+        rec.process_event(RawInputEvent("key_down", vk=VK_Q))
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert rec.wait_judges()
+        assert [(a.kind, a.unit, a.pos) for a in h["emitted"]] == [("retreat", "银灰", "D2")]
+        assert ocr.calls == []
+
+    def test_selected_unit_falls_back_to_deployed_map_when_ocr_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # OCR 读不出名字时退回已部署表
+        monkeypatch.setattr(recorder_mod, "SELECT_IDENTIFY_TIMEOUT_S", 0.1)
+        ocr = _FakeLineOcr("")
+        h = self._harness(ocr_service=ocr)
+        h["recorder"]._deployed_map["D2"] = "桃金娘"
+        self._select(h)
+        rec: AxisRecorder = h["recorder"]
+        assert _wait_until(lambda: rec._selected_unit == "桃金娘")
+        rec.process_event(RawInputEvent("key_down", vk=VK_Q))
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert rec.wait_judges()
+        assert [(a.kind, a.unit, a.pos) for a in h["emitted"]] == [("retreat", "桃金娘", "D2")]
 
     def test_without_map_reads_name_from_panel(self) -> None:
         # 没关卡地图：点地图认不出格子，改读左边面板上的名字；读歪一个字也对得上已部署的干员

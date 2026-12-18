@@ -7,13 +7,6 @@ const { axis, mapData, mapLoading } = useWwrStore()
 
 const costRatesText = ref(axis.value.settings.cost_rates.join(', '))
 
-const COST_RATE_PRESETS: Array<{ label: string; values: number[] }> = [
-  { label: '100%', values: [100] },
-  { label: '100, 50', values: [100, 50] },
-  { label: '50%', values: [50] },
-  { label: '75%', values: [75] },
-]
-
 watch(
   () => axis.value.settings.cost_rates,
   (rates) => {
@@ -35,18 +28,6 @@ function commitCostRates(): void {
     costRatesText.value = nums.join(', ')
     scheduleAxisSync()
   }
-}
-
-function applyCostRatePreset(values: number[]): void {
-  axis.value.settings.cost_rates = [...values]
-  costRatesText.value = values.join(', ')
-  scheduleAxisSync()
-}
-
-function isActiveRatePreset(values: number[]): boolean {
-  const cur = axis.value.settings.cost_rates
-  if (cur.length !== values.length) return false
-  return cur.every((v, i) => Math.abs(v - values[i]) < 1e-6)
 }
 
 function onSettingChange(): void {
@@ -74,18 +55,28 @@ function onLoadStageMap(): void {
   scheduleAxisSync(true)
   void fetchMap(code, false)
 }
+
+const TOGGLES: Array<{
+  key: 'default_2x' | 'end_pause' | 'pause_on_mark' | 'blind_step' | 'deploy_area_first'
+  label: string
+}> = [
+  { key: 'default_2x', label: '默认 2X 倍速' },
+  { key: 'end_pause', label: '结束后暂停' },
+  { key: 'pause_on_mark', label: '打轴时暂停' },
+  { key: 'blind_step', label: '盲步进模式' },
+  { key: 'deploy_area_first', label: '默认选中部署区' },
+]
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-4">
-    <div>
-      <h3 class="text-[15px] font-semibold text-[#33424a]">当前轴设置</h3>
+  <section class="velvet-card flex flex-col">
+    <div class="px-[18px] pt-4 pb-2.5 flex flex-col gap-0.5">
+      <h1 class="serif text-[30px] leading-tight m-0">当前轴设置</h1>
     </div>
 
-    <!-- Primary Fields -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-      <label class="flex flex-col gap-1">
-        <span class="text-[12px] text-[#8ba09b]">轴名称</span>
+    <div class="px-[18px] pt-1 pb-3.5 grid grid-cols-1 md:grid-cols-2 gap-x-3.5 gap-y-3">
+      <label class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93]">
+        轴名称
         <input
           v-model="axis.meta.name"
           type="text"
@@ -95,20 +86,20 @@ function onLoadStageMap(): void {
         />
       </label>
 
-      <label class="flex flex-col gap-1">
-        <span class="text-[12px] text-[#8ba09b]">关卡代号</span>
+      <label class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93]">
+        关卡代号
         <div class="flex gap-1.5">
           <input
             v-model="axis.meta.stage_code"
             type="text"
-            class="paper-input flex-1 min-w-0 font-mono uppercase"
+            class="paper-input num flex-1 min-w-0 uppercase"
             placeholder="如 1-7 / H12-4"
             @blur="onStageCodeAutoLoad"
             @keyup.enter="onStageCodeAutoLoad"
           />
           <button
             type="button"
-            class="btn-soft px-3 py-1.5 text-[12.5px] shrink-0"
+            class="btn-soft shrink-0 text-[13px] px-3"
             :disabled="mapLoading"
             @click="onLoadStageMap"
           >
@@ -117,42 +108,21 @@ function onLoadStageMap(): void {
         </div>
       </label>
 
-      <div class="flex flex-col gap-1">
-        <span class="text-[12px] text-[#8ba09b]">回费档位 %（逗号分隔）</span>
+      <div class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93]">
+        回费档位 %
         <input
           v-model="costRatesText"
           type="text"
-          class="paper-input font-mono"
+          class="paper-input num"
           placeholder="100, 50"
           @blur="commitCostRates"
           @keyup.enter="commitCostRates"
         />
-        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] pl-0.5">
-          <span class="text-[#a3b3ae]">快捷：</span>
-          <button
-            v-for="p in COST_RATE_PRESETS"
-            :key="p.label"
-            type="button"
-            class="bg-transparent border-0 p-0 cursor-pointer font-mono transition-colors"
-            :class="
-              isActiveRatePreset(p.values)
-                ? 'text-[#2e8f7e] font-semibold'
-                : 'text-[#8ba09b] hover:text-[#2e8f7e]'
-            "
-            @click="applyCostRatePreset(p.values)"
-          >
-            {{ p.label }}
-          </button>
-        </div>
       </div>
 
-      <label class="flex flex-col gap-1">
-        <span class="text-[12px] text-[#8ba09b]">默认时钟模式</span>
-        <select
-          v-model="axis.settings.clock_mode"
-          class="paper-select"
-          @change="onSettingChange"
-        >
+      <label class="flex flex-col gap-1.5 text-[13px] text-[#9C8F93]">
+        默认时钟模式
+        <select v-model="axis.settings.clock_mode" class="paper-select" @change="onSettingChange">
           <option v-for="opt in CLOCK_MODE_OPTIONS" :key="opt.value" :value="opt.value">
             {{ opt.label }}
           </option>
@@ -160,73 +130,30 @@ function onLoadStageMap(): void {
       </label>
     </div>
 
-    <!-- Clean Sliding Switches -->
-    <div class="divide-y divide-[#e2eae7] border-t border-[#e2eae7]">
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8">
-        <div class="flex items-center justify-between py-3">
-          <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">默认 2X 倍速</div>
-          </div>
-          <label class="switch">
-            <input v-model="axis.settings.default_2x" type="checkbox" @change="onSettingChange" />
-            <span class="slider" />
-          </label>
-        </div>
+    <!-- 开关列表 -->
+    <div class="border-t border-dashed border-[#33252B]">
+      <div class="flex items-center justify-between gap-5 px-[18px] py-2.5">
+        <span class="text-[15px]">开局抢暂停</span>
+        <label class="switch">
+          <input
+            v-model="axis.settings.entry_pause.enabled"
+            type="checkbox"
+            @change="onSettingChange"
+          />
+          <span class="slider" />
+        </label>
+      </div>
 
-        <div class="flex items-center justify-between py-3">
-          <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">开局抢暂停</div>
-          </div>
-          <label class="switch">
-            <input
-              v-model="axis.settings.entry_pause.enabled"
-              type="checkbox"
-              @change="onSettingChange"
-            />
-            <span class="slider" />
-          </label>
-        </div>
-
-        <div class="flex items-center justify-between py-3">
-          <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">结束后暂停</div>
-          </div>
-          <label class="switch">
-            <input v-model="axis.settings.end_pause" type="checkbox" @change="onSettingChange" />
-            <span class="slider" />
-          </label>
-        </div>
-
-        <div class="flex items-center justify-between py-3">
-          <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">打轴时暂停</div>
-          </div>
-          <label class="switch">
-            <input v-model="axis.settings.pause_on_mark" type="checkbox" @change="onSettingChange" />
-            <span class="slider" />
-          </label>
-        </div>
-
-        <div class="flex items-center justify-between py-3">
-          <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">盲步进模式</div>
-          </div>
-          <label class="switch">
-            <input v-model="axis.settings.blind_step" type="checkbox" @change="onSettingChange" />
-            <span class="slider" />
-          </label>
-        </div>
-
-        <div class="flex items-center justify-between py-3">
-          <div>
-            <div class="text-[13.5px] font-medium text-[#33424a]">默认选中部署区</div>
-            <div class="text-[12px] text-[#8ba09b]">关掉则先选中操作对象，更快</div>
-          </div>
-          <label class="switch">
-            <input v-model="axis.settings.deploy_area_first" type="checkbox" @change="onSettingChange" />
-            <span class="slider" />
-          </label>
-        </div>
+      <div
+        v-for="t in TOGGLES"
+        :key="t.key"
+        class="flex items-center justify-between gap-5 px-[18px] py-2.5 border-t border-dashed border-[#33252B]"
+      >
+        <span class="text-[15px]">{{ t.label }}</span>
+        <label class="switch">
+          <input v-model="axis.settings[t.key]" type="checkbox" @change="onSettingChange" />
+          <span class="slider" />
+        </label>
       </div>
     </div>
   </section>

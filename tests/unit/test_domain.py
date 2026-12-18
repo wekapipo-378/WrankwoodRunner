@@ -95,7 +95,7 @@ def test_direction_helpers():
 def test_axis_settings_defaults_and_entry_pause():
     s = AxisSettings()
     assert s.cost_rates == [100.0]
-    assert s.clock_mode == "cost_bar"
+    assert s.clock_mode == "hybrid"
     assert s.default_2x is False
     assert s.start_pause is False
     assert s.end_pause is True

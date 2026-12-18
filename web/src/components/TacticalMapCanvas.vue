@@ -48,106 +48,106 @@ function classifyTile(tile: MapTile): TileVisual {
 
   if (key.includes('flystart') || key === 'tile_start') {
     return {
-      fill: '#f7dede',
-      stroke: '#c96f6f',
+      fill: '#2A1218',
+      stroke: '#E0435F',
       label: key.includes('fly') ? '空军出怪口' : '出怪口',
       badge: '出',
-      badgeColor: '#b35555',
+      badgeColor: '#E0435F',
     }
   }
   if (key === 'tile_end') {
     return {
-      fill: '#dde8f4',
-      stroke: '#6b93b8',
+      fill: '#173036',
+      stroke: '#5FB3BF',
       label: '保护目标',
       badge: '门',
-      badgeColor: '#4c7399',
+      badgeColor: '#5FB3BF',
     }
   }
   if (key.includes('hole')) {
     return {
-      fill: '#d4ddda',
-      stroke: '#9eb0aa',
+      fill: '#1A1219',
+      stroke: '#4A3940',
       label: '特种坑',
       badge: '坑',
-      badgeColor: '#697d77',
+      badgeColor: '#8A7A80',
       hatch: true,
     }
   }
   if (key.includes('forbidden') || key === 'tile_empty') {
     return {
-      fill: '#edf2f0',
-      stroke: '#dfe7e4',
+      fill: '#120D14',
+      stroke: '#2A1F25',
       label: '禁区',
     }
   }
   if (key.includes('telin') || key.includes('telout')) {
     return {
-      fill: '#ece4f4',
-      stroke: '#9b83b5',
+      fill: '#241A2E',
+      stroke: '#8E7AB5',
       label: key.includes('telin') ? '传送入口' : '传送出口',
       badge: '传',
-      badgeColor: '#7a6196',
+      badgeColor: '#B79BD6',
     }
   }
   if (key.includes('healing')) {
     return {
-      fill: '#daf1ea',
-      stroke: '#4fb3a0',
+      fill: '#173036',
+      stroke: '#5FB3BF',
       label: '医疗符文',
       badge: '+',
-      badgeColor: '#2e8f7e',
+      badgeColor: '#5FB3BF',
     }
   }
   if (key.includes('grass')) {
     return {
-      fill: '#dfeee0',
-      stroke: '#7db381',
+      fill: '#1C2A1E',
+      stroke: '#5E8A62',
       label: '草丛',
       badge: '草',
-      badgeColor: '#4f8554',
+      badgeColor: '#7DB381',
     }
   }
   if (key.includes('volcano') || key.includes('infection') || key.includes('corrosion')) {
     return {
-      fill: '#f8e6d5',
-      stroke: '#d69054',
+      fill: '#2A2119',
+      stroke: '#E8B54A',
       label: '特殊地形',
       badge: '!',
-      badgeColor: '#b56e31',
+      badgeColor: '#E8B54A',
     }
   }
   if (key.includes('deepwater') || key.includes('deepsea') || key.includes('ice')) {
     return {
-      fill: '#ddf0f5',
-      stroke: '#7db5c9',
+      fill: '#14242B',
+      stroke: '#4A7E8C',
       label: '水域/冰面',
     }
   }
   if (tile.height_type === 1 || key.includes('wall')) {
     if (isBuildable) {
       return {
-        fill: '#efe7d6',
-        stroke: '#d4c29e',
+        fill: '#5E4953',
+        stroke: '#6A5058',
         label: '高台 (可部署)',
       }
     }
     return {
-      fill: '#dfe6e4',
-      stroke: '#c3cfcb',
+      fill: '#3A2C33',
+      stroke: '#4A3940',
       label: '高台 (不可部署)',
     }
   }
   if (isBuildable || key.includes('road')) {
     return {
-      fill: isBuildable ? '#e3eeeb' : '#ebf1ef',
-      stroke: isBuildable ? '#bfd4ce' : '#d2ddd9',
+      fill: isBuildable ? '#3A2C33' : '#241A20',
+      stroke: isBuildable ? '#4A3940' : '#2E2228',
       label: isBuildable ? '地面 (可部署)' : '路径',
     }
   }
   return {
-    fill: '#eaf0ee',
-    stroke: '#d3deda',
+    fill: '#2A1F25',
+    stroke: '#3A2A30',
     label: key || '地面',
   }
 }
@@ -231,7 +231,7 @@ function renderCanvas(): void {
   ctx.clearRect(0, 0, cssW, cssH)
 
   // Soft mist paper canvas background
-  ctx.fillStyle = '#f6f9f8'
+  ctx.fillStyle = '#120D14'
   ctx.fillRect(0, 0, cssW, cssH)
 
   const m = mapData.value
@@ -281,13 +281,13 @@ function renderCanvas(): void {
 
       // Subtle highland top highlight
       if (tile.height_type === 1) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)'
+        ctx.fillStyle = 'rgba(237,230,227,0.14)'
         ctx.fillRect(tx, ty, tw, Math.max(2, th * 0.13))
       }
 
       // Diagonal hatch for holes
       if (vis.hatch) {
-        ctx.strokeStyle = 'rgba(139, 160, 155, 0.45)'
+        ctx.strokeStyle = 'rgba(138,122,128,0.55)'
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(tx + 3, ty + th - 3)
@@ -302,8 +302,8 @@ function renderCanvas(): void {
 
       // Subtle coordinate label inside tile
       if (tileSize >= 28) {
-        ctx.fillStyle = 'rgba(51, 66, 74, 0.42)'
-        ctx.font = `600 ${Math.max(8, Math.floor(tileSize * 0.22))}px "JetBrains Mono", monospace`
+        ctx.fillStyle = 'rgba(237,230,227,0.38)'
+        ctx.font = `600 ${Math.max(8, Math.floor(tileSize * 0.22))}px "IBM Plex Mono", monospace`
         ctx.textAlign = 'left'
         ctx.textBaseline = 'top'
         ctx.fillText(tile.pos, tx + 3, ty + 2)
@@ -311,7 +311,7 @@ function renderCanvas(): void {
 
       // Special tile character
       if (vis.badge && tileSize >= 20) {
-        ctx.fillStyle = vis.badgeColor || '#33424a'
+        ctx.fillStyle = vis.badgeColor || '#EDE6E3'
         ctx.font = `700 ${Math.max(9, Math.floor(tileSize * 0.3))}px sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
@@ -330,14 +330,14 @@ function renderCanvas(): void {
 
         ctx.beginPath()
         ctx.arc(cx, cy, rad, 0, Math.PI * 2)
-        ctx.fillStyle = isSelectedUnit ? '#d9a441' : '#2e8f7e'
+        ctx.fillStyle = isSelectedUnit ? '#E8B54A' : '#5FB3BF'
         ctx.fill()
         ctx.lineWidth = 1.6
-        ctx.strokeStyle = '#ffffff'
+        ctx.strokeStyle = '#0D0A0E'
         ctx.stroke()
 
         const shortName = (dep.alias || dep.unit || '?').slice(0, tileSize >= 44 ? 3 : 2)
-        ctx.fillStyle = '#ffffff'
+        ctx.fillStyle = '#0D0A0E'
         ctx.font = `700 ${Math.max(9, Math.floor(tileSize * 0.24))}px sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
@@ -349,14 +349,14 @@ function renderCanvas(): void {
           cy,
           tileSize,
           dep.direction,
-          isSelectedUnit ? '#b58325' : '#2e8f7e',
+          isSelectedUnit ? '#E8B54A' : '#5FB3BF',
         )
       }
 
       // Selected action row highlight
       const tileUpper = tile.pos.toUpperCase()
       if (selectedPos && tileUpper === selectedPos) {
-        ctx.strokeStyle = '#2e8f7e'
+        ctx.strokeStyle = '#5FB3BF'
         ctx.lineWidth = 2.2
         ctx.strokeRect(tx + 1, ty + 1, tw - 2, th - 2)
         if (selectedAction.value?.kind === 'deploy' && selectedAction.value.dir) {
@@ -366,23 +366,23 @@ function renderCanvas(): void {
             y + tileSize / 2,
             tileSize,
             selectedAction.value.dir,
-            '#2e8f7e',
+            '#5FB3BF',
           )
         }
       }
 
       // Currently executing action highlight
       if (activePos && tileUpper === activePos) {
-        ctx.strokeStyle = '#d9a441'
+        ctx.strokeStyle = '#E8B54A'
         ctx.lineWidth = 2.5
         ctx.strokeRect(tx - 0.5, ty - 0.5, tw + 1, th + 1)
       }
 
       // Hover highlight
       if (hoveredTile.value && hoveredTile.value.pos === tile.pos) {
-        ctx.fillStyle = 'rgba(79, 179, 160, 0.16)'
+        ctx.fillStyle = 'rgba(95,179,191,0.18)'
         ctx.fillRect(tx, ty, tw, th)
-        ctx.strokeStyle = '#4fb3a0'
+        ctx.strokeStyle = '#5FB3BF'
         ctx.lineWidth = 1.5
         ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1)
       }
@@ -390,8 +390,8 @@ function renderCanvas(): void {
   }
 
   // Row letters (A bottom -> top)
-  ctx.fillStyle = '#8ba09b'
-  ctx.font = '600 11px "JetBrains Mono", monospace'
+  ctx.fillStyle = '#9C8F93'
+  ctx.font = '600 11px "IBM Plex Mono", monospace'
   ctx.textAlign = 'right'
   ctx.textBaseline = 'middle'
   for (let r = 0; r < rows; r++) {
@@ -465,8 +465,16 @@ watch(
   () => {
     renderCanvas()
   },
-  { deep: true },
+  { deep: true, flush: 'post' },
 )
+
+watch(containerRef, (el, old) => {
+  if (old && resizeObserver) resizeObserver.unobserve(old)
+  if (!el) return
+  if (!resizeObserver) resizeObserver = new ResizeObserver(() => renderCanvas())
+  resizeObserver.observe(el)
+  renderCanvas()
+})
 
 onMounted(() => {
   renderCanvas()
@@ -483,40 +491,43 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="paper-card p-4 flex flex-col gap-2.5">
+  <section class="velvet-card px-4 pt-3 pb-3.5 flex flex-col gap-2.5">
     <!-- Header -->
     <div class="flex items-center justify-between gap-2 text-[13px]">
       <div class="flex items-baseline gap-2 min-w-0">
-        <span class="font-semibold text-[#33424a]">战术地图</span>
-        <span v-if="mapData" class="text-[12px] text-[#8ba09b] truncate font-mono">
+        <span class="serif text-[18px] leading-none">地图</span>
+        <span v-if="mapData" class="text-[12px] text-[#9C8F93] truncate font-mono">
           {{ mapData.code }} {{ mapData.name }}
         </span>
       </div>
 
-      <div class="flex items-center gap-2 text-[12px] text-[#8ba09b] shrink-0">
-        <span v-if="hoveredInfo" class="font-mono text-[#2e8f7e]">
+      <div class="flex items-center gap-2 text-[12px] text-[#9C8F93] shrink-0">
+        <span v-if="hoveredInfo" class="font-mono text-[#5FB3BF]">
           {{ hoveredInfo.pos }} · {{ hoveredInfo.terrain }}
           <template v-if="hoveredInfo.dep"> · {{ hoveredInfo.dep.unit }}</template>
         </span>
-        <span v-else-if="lastClickedPos" class="font-mono text-[#2e8f7e]">
+        <span v-else-if="lastClickedPos" class="font-mono text-[#5FB3BF]">
           已填 {{ lastClickedPos }}
         </span>
-        <span v-else class="hidden sm:inline">点击格子填入选中行</span>
 
         <button
           v-if="axis.meta.stage_code"
           type="button"
-          class="p-1 rounded text-[#8ba09b] hover:text-[#2e8f7e]"
+          class="p-1 rounded text-[#9C8F93] hover:text-[#5FB3BF]"
           title="重新加载地图"
           @click="fetchMap(axis.meta.stage_code)"
         >
-          <RefreshCw class="w-3.5 h-3.5" :class="mapLoading ? 'animate-spin text-[#4fb3a0]' : ''" />
+          <RefreshCw class="w-3.5 h-3.5" :class="mapLoading ? 'animate-spin text-[#5FB3BF]' : ''" />
         </button>
       </div>
     </div>
 
     <!-- Canvas Container -->
-    <div ref="containerRef" class="relative h-[260px] w-full rounded-[10px] overflow-hidden">
+    <div
+      v-if="mapData"
+      ref="containerRef"
+      class="relative h-[260px] w-full rounded-[10px] overflow-hidden"
+    >
       <canvas
         ref="canvasRef"
         class="block w-full h-full cursor-crosshair"
@@ -525,38 +536,39 @@ onBeforeUnmount(() => {
         @click="onCanvasClick"
       />
 
-      <div
-        v-if="!mapData"
-        class="absolute inset-0 flex items-center justify-center p-4 text-center pointer-events-none"
-      >
-        <p v-if="mapLoading" class="text-[12.5px] text-[#2e8f7e]">正在加载关卡地图...</p>
-        <p v-else-if="mapError" class="text-[12.5px] text-[#c96f6f] max-w-xs">{{ mapError }}</p>
-        <p v-else class="text-[12.5px] text-[#8ba09b] max-w-xs leading-relaxed">
-          在「轴与导入 → 当前轴设置」中填写关卡代号（如 <span class="font-mono text-[#33424a]">1-7</span>）并加载地图
-        </p>
-      </div>
+    </div>
+
+    <!-- 没地图：只留一行提示，卡片按内容收矮 -->
+    <div
+      v-else
+      class="min-h-[56px] px-4 py-2.5 border border-dashed border-[#3A2A30] flex items-center justify-center text-center"
+    >
+      <p v-if="mapLoading" class="m-0 text-[12.5px] text-[#5FB3BF]">正在加载关卡地图...</p>
+      <p v-else-if="mapError" class="m-0 text-[12.5px] text-[#E0435F] max-w-xs">{{ mapError }}</p>
+      <p v-else class="m-0 text-[12.5px] text-[#9C8F93] max-w-xs leading-relaxed">
+        在「轴设置」页填写关卡代号（如 <span class="font-mono text-[#EDE6E3]">1-7</span>）并加载地图
+      </p>
     </div>
 
     <!-- Light Inline Legend (no capsules) -->
-    <div class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#8ba09b]">
+    <div v-if="mapData" class="flex flex-wrap items-center gap-2 text-[11.5px] text-[#9C8F93]">
       <div class="flex flex-wrap items-center gap-3">
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#efe7d6] border border-[#d4c29e]" />高台
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#5E4953] border border-[#6A5058]" />高台
         </span>
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#e3eeeb] border border-[#bfd4ce]" />地面
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#3A2C33] border border-[#4A3940]" />地面
         </span>
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#f7dede] border border-[#c96f6f]" />出怪口
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#2A1218] border border-[#E0435F]" />出怪口
         </span>
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#dde8f4] border border-[#6b93b8]" />蓝门
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#173036] border border-[#5FB3BF]" />蓝门
         </span>
         <span class="inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#d4ddda] border border-[#9eb0aa]" />坑
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-[#1A1219] border border-[#4A3940]" />坑
         </span>
       </div>
-      <span class="tabular">已部署 <b class="font-mono text-[#33424a]">{{ runtime.deployed.length }}</b></span>
     </div>
   </section>
 </template>

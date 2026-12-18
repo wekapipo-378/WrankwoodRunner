@@ -12,10 +12,10 @@ import type { ResourceMirrorPreset, SelfTestResponse } from '../types/wwr'
 
 const DEFAULT_MIRRORS: ResourceMirrorPreset[] = [
   { id: 'direct', label: 'GitHub 直连（默认）', prefix: '' },
-  { id: 'ghfast', label: 'ghfast.top 镜像', prefix: 'https://ghfast.top/' },
-  { id: 'ghproxy', label: 'gh-proxy.com 镜像', prefix: 'https://gh-proxy.com/' },
-  { id: 'gitclone', label: 'gitclone.com 镜像', prefix: 'https://gitclone.com/github.com/' },
 ]
+
+// 已失效的公共镜像，不再出现在下拉里
+const DEAD_MIRROR_IDS = new Set(['ghfast', 'ghproxy', 'gitclone'])
 
 const CUSTOM_MIRROR_KEY = '__custom__'
 
@@ -44,8 +44,9 @@ let pollTimer: number | null = null
 
 const mirrorOptions = computed<ResourceMirrorPreset[]>(() => {
   const list = runtime.resources?.mirrors
-  if (Array.isArray(list) && list.length > 0) {
-    return list
+  if (Array.isArray(list)) {
+    const usable = list.filter((m) => !DEAD_MIRROR_IDS.has(m.id))
+    if (usable.length > 0) return usable
   }
   return DEFAULT_MIRRORS
 })
@@ -94,6 +95,10 @@ function syncMirrorFromServer(): void {
   const raw = runtime.resources?.mirror
   if (typeof raw !== 'string' || !raw.trim()) return
   const val = raw.trim()
+  if (DEAD_MIRROR_IDS.has(val)) {
+    selectedMirror.value = 'direct'
+    return
+  }
   const isPreset = mirrorOptions.value.some((m) => m.id === val)
   if (isPreset) {
     selectedMirror.value = val
@@ -285,201 +290,138 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="paper-card px-5 py-4 space-y-3">
-    <div>
-      <h3 class="text-[15px] font-semibold text-[#33424a]">数据与维护</h3>
+  <div class="border-b border-dashed border-[#33252B] md:border-b-0 md:border-r flex flex-col">
+    <div class="px-[18px] py-3.5 flex flex-col gap-2.5 border-b border-dashed border-[#33252B]">
+    <div class="flex justify-between items-center gap-2.5">
+      <span class="text-[15px]">地图与头像资源</span>
+      <span class="text-[13px]" :class="resourcesPresent ? 'text-[#5FB3BF]' : 'text-[#E0435F]'">
+        {{ resourcesPresent ? '✓ 已就绪' : '未下载' }}
+      </span>
+    </div>
+    <div v-if="packCreated" class="text-[12px] text-[#9C8F93] num">资源包 {{ packCreated }}</div>
+    <div class="flex gap-1.5">
+      <button
+        type="button"
+        class="flex-1 min-h-[40px] bg-transparent text-[#EDE6E3] border border-[#6A5058] text-[13px] cursor-pointer hover:bg-[#1E1520] disabled:opacity-45"
+        :disabled="isUpdating"
+        @click="onUpdateResources"
+      >
+        {{ isUpdating ? '同步中...' : resourcesPresent ? '检查更新' : '下载资源' }}
+      </button>
+      <button
+        type="button"
+        class="flex-1 min-h-[40px] bg-transparent text-[#EDE6E3] border border-[#6A5058] text-[13px] cursor-pointer hover:bg-[#1E1520] disabled:opacity-45"
+        :disabled="isUpdating"
+        @click="onPickResourcePack"
+      >
+        导入资源包
+      </button>
+      <input
+        ref="packFileInput"
+        type="file"
+        accept=".zip"
+        class="hidden"
+        @change="onResourcePackChosen"
+      />
     </div>
 
-    <div class="divide-y divide-[#e2eae7] border-t border-[#e2eae7]">
-      <!-- Row 1: Game Resources + Mirror Selector + Progress Bar -->
-      <div class="py-3 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="flex items-baseline gap-2.5 text-[13.5px]">
-              <span class="font-medium text-[#33424a]">游戏地图与头像资源</span>
-              <span
-                class="text-[12px] font-medium"
-                :class="resourcesPresent ? 'text-[#2e8f7e]' : 'text-[#c96f6f]'"
-              >
-                {{ resourcesPresent ? '已就绪' : '未下载' }}
-              </span>
-              <span v-if="packCreated" class="text-[12px] text-[#8ba09b]">
-                资源包 {{ packCreated }}
-              </span>
-            </div>
-          </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <label for="wwr-resource-mirror" class="text-[12px] text-[#9C8F93] shrink-0">镜像源</label>
+      <select
+        id="wwr-resource-mirror"
+        v-model="selectedMirror"
+        class="paper-select text-[12.5px] py-1.5 flex-1 min-w-[140px]"
+        :disabled="isUpdating"
+        @change="onMirrorUserChange"
+      >
+        <option v-for="m in mirrorOptions" :key="m.id" :value="m.id">{{ m.label }}</option>
+        <option :value="CUSTOM_MIRROR_KEY">自定义镜像...</option>
+      </select>
+      <input
+        v-if="selectedMirror === CUSTOM_MIRROR_KEY"
+        v-model="customMirror"
+        type="text"
+        class="paper-input text-[12.5px] py-1.5 w-full"
+        placeholder="https://mirror.example.com/"
+        :disabled="isUpdating"
+        @input="mirrorDirty = true"
+      />
+    </div>
 
-          <div class="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              class="btn-ghost text-[12.5px]"
-              :disabled="isUpdating"
-              title="没装 Git 时，用别人发来的 WWR资源包_日期.zip 更新"
-              @click="onPickResourcePack"
-            >
-              导入资源包
-            </button>
-            <input
-              ref="packFileInput"
-              type="file"
-              accept=".zip"
-              class="hidden"
-              @change="onResourcePackChosen"
-            />
-            <button
-              type="button"
-              class="btn-soft"
-              :disabled="isUpdating"
-              @click="onUpdateResources"
-            >
-              {{ isUpdating ? '同步中...' : resourcesPresent ? '检查更新' : '下载资源' }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Mirror source selector -->
-        <div class="flex flex-wrap items-center gap-2.5">
-          <label
-            for="wwr-resource-mirror"
-            class="text-[12px] text-[#8ba09b] shrink-0"
-          >
-            镜像源
-          </label>
-          <select
-            id="wwr-resource-mirror"
-            v-model="selectedMirror"
-            class="paper-select text-[12.5px] py-1.5 min-w-[180px]"
-            :disabled="isUpdating"
-            @change="onMirrorUserChange"
-          >
-            <option
-              v-for="m in mirrorOptions"
-              :key="m.id"
-              :value="m.id"
-            >
-              {{ m.label }}
-            </option>
-            <option :value="CUSTOM_MIRROR_KEY">自定义镜像...</option>
-          </select>
-
-          <input
-            v-if="selectedMirror === CUSTOM_MIRROR_KEY"
-            v-model="customMirror"
-            type="text"
-            class="paper-input text-[12.5px] py-1.5 flex-1 min-w-[210px]"
-            placeholder="https://mirror.example.com/"
-            :disabled="isUpdating"
-            @input="mirrorDirty = true"
-          />
-        </div>
-
-        <!-- Minimalist 6px teal progress bar while syncing -->
-        <div v-if="isUpdating" class="pt-0.5 space-y-1.5">
-          <div class="h-[6px] w-full rounded-full bg-[#e3ece9] overflow-hidden relative">
-            <div
-              v-if="determinatePercent !== null"
-              class="h-full bg-[#4fb3a0] transition-all duration-200 ease-out"
-              :style="{ width: `${determinatePercent}%` }"
-            />
-            <div
-              v-else
-              class="wwr-progress-indeterminate h-full bg-[#4fb3a0]"
-            />
-          </div>
-          <div class="flex items-baseline justify-between gap-3 text-[12px] text-[#6d8480]">
-            <span class="break-words">{{ progressMessage }}</span>
-            <span
-              v-if="determinatePercent !== null"
-              class="font-mono tabular shrink-0 text-[#2e8f7e]"
-            >
-              {{ determinatePercent }}%
-            </span>
-          </div>
-        </div>
-
-        <!-- Completion / Error line -->
+    <div v-if="isUpdating" class="space-y-1.5">
+      <div class="h-[6px] w-full bg-[#2A1F25] overflow-hidden relative">
         <div
-          v-else-if="displayMessage"
-          class="text-[12.5px] break-words"
-          :class="displayError ? 'text-[#c96f6f]' : 'text-[#2e8f7e]'"
-        >
-          {{ displayMessage }}
-        </div>
+          v-if="determinatePercent !== null"
+          class="h-full bg-[#5FB3BF] transition-all duration-200 ease-out"
+          :style="{ width: `${determinatePercent}%` }"
+        />
+        <div v-else class="wwr-progress-indeterminate h-full bg-[#5FB3BF]" />
       </div>
-
-      <!-- Row 2: Compact Environment Diagnostics (collapsed by default) -->
-      <div class="pt-3 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div class="flex items-baseline gap-2.5 text-[13.5px]">
-              <span class="font-medium text-[#33424a]">运行环境</span>
-              <span
-                v-if="result"
-                class="text-[12px] font-medium"
-                :class="failedCount === 0 ? 'text-[#2e8f7e]' : 'text-[#b58325]'"
-              >
-                {{
-                  failedCount === 0
-                    ? '全部正常'
-                    : `${failedCount} 项待处理`
-                }}
-              </span>
-              <span v-else-if="testing" class="text-[12px] text-[#8ba09b]">检测中...</span>
-            </div>
-            <div class="text-[12px] text-[#8ba09b] mt-0.5 font-mono">
-              WWR {{ health?.version || '--' }} · {{ health?.admin ? '管理员权限' : '普通权限' }}
-            </div>
-          </div>
-
-          <div class="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              class="text-[12.5px] text-[#8ba09b] hover:text-[#33424a] transition-colors cursor-pointer bg-transparent border-0"
-              @click="showChecks = !showChecks"
-            >
-              {{ showChecks ? '收起明细' : '查看明细' }}
-            </button>
-            <button
-              type="button"
-              class="btn-ghost text-[12.5px]"
-              :disabled="testing"
-              @click="runSelftest(true)"
-            >
-              {{ testing ? '自检中...' : '重新自检' }}
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-if="showChecks && result"
-          class="divide-y divide-[#eef3f1] border-t border-[#e2eae7] pt-1"
-        >
-          <div
-            v-for="chk in result.checks"
-            :key="chk.name"
-            class="py-1.5 flex items-baseline justify-between gap-4 text-[12.5px]"
-          >
-            <div class="flex items-baseline gap-2 min-w-0">
-              <span
-                class="font-semibold shrink-0"
-                :class="chk.ok ? 'text-[#2e8f7e]' : 'text-[#c96f6f]'"
-              >
-                {{ chk.ok ? '✓' : '✕' }}
-              </span>
-              <span class="text-[#33424a] shrink-0">{{ chk.name }}</span>
-              <span class="font-mono text-[11.5px] text-[#8ba09b] truncate">{{ chk.detail }}</span>
-            </div>
-            <span
-              class="text-[11.5px] shrink-0"
-              :class="chk.ok ? 'text-[#8ba09b]' : 'text-[#c96f6f] font-medium'"
-            >
-              {{ chk.ok ? '正常' : '未就绪' }}
-            </span>
-          </div>
-        </div>
+      <div class="flex items-baseline justify-between gap-3 text-[12px] text-[#9C8F93]">
+        <span class="break-words">{{ progressMessage }}</span>
+        <span v-if="determinatePercent !== null" class="num tabular shrink-0 text-[#5FB3BF]">
+          {{ determinatePercent }}%
+        </span>
       </div>
     </div>
-  </section>
+    <div
+      v-else-if="displayMessage"
+      class="text-[12.5px] break-words"
+      :class="displayError ? 'text-[#E0435F]' : 'text-[#5FB3BF]'"
+    >
+      {{ displayMessage }}
+    </div>
+  </div>
+
+    <div class="px-[18px] py-3.5 flex flex-col gap-2.5">
+    <div class="flex justify-between items-center gap-2.5">
+      <span class="text-[15px]">运行环境</span>
+      <span v-if="result" class="text-[13px]" :class="failedCount === 0 ? 'text-[#5FB3BF]' : 'text-[#E8B54A]'">
+        {{ failedCount === 0 ? '✓ 全部正常' : `${failedCount} 项待处理` }}
+      </span>
+      <span v-else-if="testing" class="text-[13px] text-[#9C8F93]">检测中...</span>
+    </div>
+
+    <button
+      type="button"
+      class="min-h-[40px] bg-transparent text-[#EDE6E3] border border-[#6A5058] text-[13px] cursor-pointer hover:bg-[#1E1520] disabled:opacity-45"
+      :disabled="testing"
+      @click="runSelftest(true)"
+    >
+      {{ testing ? '自检中...' : '重新自检' }}
+    </button>
+
+    <div class="flex items-center justify-between gap-2 text-[12px] text-[#9C8F93]">
+      <span class="num">WWR {{ health?.version || '--' }} · {{ health?.admin ? '管理员权限' : '普通权限' }}</span>
+      <button
+        type="button"
+        class="text-[12px] text-[#9C8F93] hover:text-[#EDE6E3] underline underline-offset-2 bg-transparent border-0 cursor-pointer"
+        @click="showChecks = !showChecks"
+      >
+        {{ showChecks ? '收起明细' : '查看明细' }}
+      </button>
+    </div>
+
+    <div v-if="showChecks && result" class="divide-y divide-[#2A1F25] border-t border-[#3A2A30]">
+      <div
+        v-for="chk in result.checks"
+        :key="chk.name"
+        class="py-1.5 flex items-baseline justify-between gap-3 text-[12px]"
+      >
+        <div class="flex items-baseline gap-2 min-w-0">
+          <span class="font-semibold shrink-0" :class="chk.ok ? 'text-[#5FB3BF]' : 'text-[#E0435F]'">
+            {{ chk.ok ? '✓' : '✕' }}
+          </span>
+          <span class="text-[#EDE6E3] shrink-0">{{ chk.name }}</span>
+          <span class="num text-[11px] text-[#9C8F93] truncate">{{ chk.detail }}</span>
+        </div>
+        <span class="text-[11px] shrink-0" :class="chk.ok ? 'text-[#9C8F93]' : 'text-[#E0435F] font-medium'">
+          {{ chk.ok ? '正常' : '未就绪' }}
+        </span>
+      </div>
+    </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>

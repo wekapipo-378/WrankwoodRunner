@@ -101,7 +101,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const stage = typeof d.stage_code === 'string' && d.stage_code.trim() ? ` · ${d.stage_code.trim()}` : ''
       return {
         tag: '[加载]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: `已加载轴「${name}」${stage}（${count} 条动作）`,
       }
     }
@@ -110,7 +110,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const file = baseFilename(typeof d.path === 'string' ? d.path : '') || '轴文件.json'
       return {
         tag: '[保存]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: `已保存轴文件：${file}`,
       }
     }
@@ -119,7 +119,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const name = (typeof d.name === 'string' && d.name.trim()) || '未命名轴'
       return {
         tag: '[新建]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: `已新建轴「${name}」`,
       }
     }
@@ -128,7 +128,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const name = typeof d.name === 'string' && d.name.trim() ? `「${d.name.trim()}」` : ''
       return {
         tag: '[同步]',
-        tagCls: 'text-[#8ba09b]',
+        tagCls: 'text-[#9C8F93]',
         text: `轴${name}修改已同步`,
       }
     }
@@ -137,7 +137,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const n = typeof d.pending_count === 'number' ? d.pending_count : null
       return {
         tag: '[热改]',
-        tagCls: 'text-[#5b83a8]',
+        tagCls: 'text-[#5FB3BF]',
         text: n != null ? `热修改已生效（剩余 ${n} 条待执行）` : '热修改已生效',
       }
     }
@@ -145,7 +145,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
     case 'record_start':
       return {
         tag: '[录轴]',
-        tagCls: 'text-[#c96f6f]',
+        tagCls: 'text-[#E0435F]',
         text: '开始录制操作，可直接切回游戏正常游玩',
       }
 
@@ -153,7 +153,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const count = typeof d.recorded_count === 'number' ? d.recorded_count : 0
       return {
         tag: '[录轴]',
-        tagCls: 'text-[#8ba09b]',
+        tagCls: 'text-[#9C8F93]',
         text: `录轴已停止（共录得 ${count} 步）`,
       }
     }
@@ -164,7 +164,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const brief = describeActionBrief(rawAct)
       return {
         tag: '[录轴]',
-        tagCls: 'text-[#5b83a8]',
+        tagCls: 'text-[#5FB3BF]',
         text: brief ? `已录：${brief}` : '已录制一条新操作',
       }
     }
@@ -175,7 +175,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const f = d.frame != null ? Math.trunc(Number(d.frame)) : null
       return {
         tag: '[记帧]',
-        tagCls: 'text-[#5b83a8]',
+        tagCls: 'text-[#5FB3BF]',
         text: f != null && Number.isFinite(f) ? `已记入第 ${f} 帧` : '已记入当前帧',
       }
     }
@@ -194,7 +194,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const framePrefix = frame != null ? `第 ${frame} 帧 ` : ''
       return {
         tag: '[执行]',
-        tagCls: 'text-[#5b83a8]',
+        tagCls: 'text-[#5FB3BF]',
         text: `${framePrefix}${kindStr}${unitStr}${posStr} — 开始执行`,
       }
     }
@@ -214,27 +214,27 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       if (statusRaw === 'ok') {
         return {
           tag: '[执行]',
-          tagCls: 'text-[#2e8f7e]',
+          tagCls: 'text-[#5FB3BF]',
           text: `${framePrefix}${kindStr}${unitStr} — 成功${noteStr}`,
         }
       }
       if (statusRaw === 'failed') {
         return {
           tag: '[执行]',
-          tagCls: 'text-[#c96f6f]',
+          tagCls: 'text-[#E0435F]',
           text: `${framePrefix}${kindStr}${unitStr} — 失败${noteStr}`,
         }
       }
       if (statusRaw === 'skipped') {
         return {
           tag: '[执行]',
-          tagCls: 'text-[#8ba09b]',
+          tagCls: 'text-[#9C8F93]',
           text: `${framePrefix}${kindStr}${unitStr} — 已跳过${noteStr}`,
         }
       }
       return {
         tag: '[执行]',
-        tagCls: 'text-[#5b83a8]',
+        tagCls: 'text-[#5FB3BF]',
         text: `${framePrefix}${kindStr}${unitStr}${noteStr}`,
       }
     }
@@ -250,7 +250,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       }
       return {
         tag: '[校准]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: parts.join(' · '),
       }
     }
@@ -262,7 +262,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
         : null
       return {
         tag: '[运行]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: f != null && f > 0 ? `开始执行轴（从第 ${f} 帧起跑）` : '开始执行当前轴',
       }
     }
@@ -272,7 +272,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const f = d.frame != null && Number.isFinite(Number(d.frame)) ? Math.trunc(Number(d.frame)) : null
       return {
         tag: '[运行]',
-        tagCls: 'text-[#8ba09b]',
+        tagCls: 'text-[#9C8F93]',
         text: f != null ? `已停止运行（停在第 ${f} 帧）` : '已停止运行',
       }
     }
@@ -282,7 +282,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const f = d.frame != null && Number.isFinite(Number(d.frame)) ? Math.trunc(Number(d.frame)) : null
       return {
         tag: '[运行]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: f != null ? `轴执行完毕（第 ${f} 帧），保持会话等待 F5` : '轴执行完毕',
       }
     }
@@ -290,14 +290,14 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
     case 'stop_requested':
       return {
         tag: '[运行]',
-        tagCls: 'text-[#8ba09b]',
+        tagCls: 'text-[#9C8F93]',
         text: '正在停止运行…',
       }
 
     case 'auto_stop':
       return {
         tag: '[停轴]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: '检测到离开战斗画面，已自动停止运行',
       }
 
@@ -306,7 +306,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const curF = d.current_frame != null ? Math.trunc(Number(d.current_frame)) : null
       return {
         tag: '[停轴]',
-        tagCls: 'text-[#c96f6f]',
+        tagCls: 'text-[#E0435F]',
         text:
           maxF != null && curF != null
             ? `检测到帧号大幅回退（${maxF} → ${curF}），已自动停轴保护`
@@ -319,7 +319,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const f = d.frame != null && Number.isFinite(Number(d.frame)) ? Math.trunc(Number(d.frame)) : null
       return {
         tag: '[暂停]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: f != null ? `已暂停（第 ${f} 帧）` : '已暂停运行',
       }
     }
@@ -329,7 +329,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const f = d.frame != null && Number.isFinite(Number(d.frame)) ? Math.trunc(Number(d.frame)) : null
       return {
         tag: '[继续]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: f != null ? `已恢复运行（第 ${f} 帧）` : '已恢复运行',
       }
     }
@@ -338,7 +338,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const f = d.frame != null && Number.isFinite(Number(d.frame)) ? Math.trunc(Number(d.frame)) : null
       return {
         tag: '[暂停]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: f != null ? `到达暂停节点（第 ${f} 帧），等待手动恢复` : '到达暂停节点，等待手动恢复',
       }
     }
@@ -346,49 +346,49 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
     case 'entry_pause_done':
       return {
         tag: '[开局]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: d.paused ? '开局抢暂停已触发' : '开局检测完成',
       }
 
     case 'window_attached':
       return {
         tag: '[窗口]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: '已连接到明日方舟游戏窗口',
       }
 
     case 'window_lost':
       return {
         tag: '[窗口]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: '游戏窗口连接已断开',
       }
 
     case 'card_bound':
       return {
         tag: '[绑卡]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: `已绑定临时头像：${String(d.unit ?? '')}`,
       }
 
     case 'card_unbound':
       return {
         tag: '[绑卡]',
-        tagCls: 'text-[#8ba09b]',
+        tagCls: 'text-[#9C8F93]',
         text: `已解除临时头像绑定：${String(d.unit ?? '')}`,
       }
 
     case 'resources_updated':
       return {
         tag: '[资源]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: typeof d.message === 'string' && d.message.trim() ? d.message.trim() : '游戏资源已更新',
       }
 
     case 'battle_start':
       return {
         tag: '[开局]',
-        tagCls: 'text-[#2e8f7e]',
+        tagCls: 'text-[#5FB3BF]',
         text: '看到开局帧，开始按轴执行',
       }
 
@@ -396,7 +396,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       const unit = typeof d.unit === 'string' && d.unit ? `${d.unit}：` : ''
       return {
         tag: '[执行]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: `${unit}${sanitizeValue(d.message) || '这一步暂时做不了'}`,
       }
     }
@@ -404,7 +404,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
     case 'abandon_requested':
       return {
         tag: '[放弃]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: sanitizeValue(d.message) || '放弃这一把',
       }
 
@@ -412,14 +412,14 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
     case 'run_aborted':
       return {
         tag: '[停下]',
-        tagCls: 'text-[#c96f6f]',
+        tagCls: 'text-[#E0435F]',
         text: sanitizeValue(d.message) || '已停下',
       }
 
     case 'error':
       return {
         tag: '[异常]',
-        tagCls: 'text-[#c96f6f]',
+        tagCls: 'text-[#E0435F]',
         text: sanitizeValue(d.message ?? d.error) || '发生运行异常',
       }
 
@@ -427,7 +427,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
     case 'warning':
       return {
         tag: '[提示]',
-        tagCls: 'text-[#c28b27]',
+        tagCls: 'text-[#E8B54A]',
         text: sanitizeValue(d.message ?? d.warn) || '运行提醒',
       }
 
@@ -435,7 +435,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
       if (typeof d.message === 'string' && d.message.trim()) {
         return {
           tag: '[事件]',
-          tagCls: 'text-[#8ba09b]',
+          tagCls: 'text-[#9C8F93]',
           text: sanitizeValue(d.message),
         }
       }
@@ -444,7 +444,7 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
         .filter((s) => s.length > 0)
       return {
         tag: '[事件]',
-        tagCls: 'text-[#8ba09b]',
+        tagCls: 'text-[#9C8F93]',
         text: pieces.length > 0 ? pieces.join(' · ') : kind,
       }
     }
@@ -463,39 +463,31 @@ watch(
 </script>
 
 <template>
-  <section v-if="events.length > 0" class="paper-card px-5 py-3.5 min-w-0">
-    <div class="flex items-center justify-between mb-2">
-      <span class="text-[13px] font-semibold text-[#33424a]">运行日志</span>
+  <section aria-label="运行日志" class="border border-[#3A2A30] bg-[#18141B] flex flex-col min-w-0">
+    <div class="tw flex items-center gap-7 px-4 py-2.5 border-b border-[#5FB3BF] text-[12px] text-[#5FB3BF] tracking-[0.08em]">
+      <span class="w-20 shrink-0">时间</span>
+      <span class="flex-1">运行日志</span>
       <button
         type="button"
-        class="text-[12px] text-[#8ba09b] hover:text-[#33424a] transition-colors cursor-pointer bg-transparent border-0"
+        class="bg-transparent border-0 text-[#9C8F93] text-[12px] min-h-[24px] cursor-pointer hover:text-[#EDE6E3] transition-colors"
         @click="clearEvents"
       >
         清空
       </button>
     </div>
-
     <div
       ref="listRef"
-      class="max-h-[172px] overflow-y-auto overflow-x-hidden space-y-1 text-[12.5px] leading-[1.6]"
+      class="num px-4 pt-2 pb-3 text-[13px] leading-[1.9] text-[#9C8F93] overflow-x-auto overflow-y-auto min-h-[120px] max-h-[220px]"
     >
+      <div v-if="events.length === 0" class="text-[#6f5e63]">暂无日志</div>
       <div
         v-for="ev in events"
         :key="ev.id"
-        class="flex items-baseline gap-2 min-w-0"
+        class="flex items-baseline gap-2.5 min-w-0 whitespace-normal"
       >
-        <span class="shrink-0 font-mono text-[11.5px] text-[#9cb0aa] tabular">
-          {{ formatTimestamp(ev.ts) }}
-        </span>
-        <span
-          class="shrink-0 font-medium text-[12px]"
-          :class="formatEvent(ev).tagCls"
-        >
-          {{ formatEvent(ev).tag }}
-        </span>
-        <span class="min-w-0 flex-1 text-[#33424a] break-words whitespace-normal">
-          {{ formatEvent(ev).text }}
-        </span>
+        <span class="shrink-0 text-[11.5px] text-[#8A7A80] tabular">{{ formatTimestamp(ev.ts) }}</span>
+        <span class="shrink-0 text-[12px]" :class="formatEvent(ev).tagCls">{{ formatEvent(ev).tag }}</span>
+        <span class="min-w-0 flex-1 text-[#EDE6E3] break-words">{{ formatEvent(ev).text }}</span>
       </div>
     </div>
   </section>
