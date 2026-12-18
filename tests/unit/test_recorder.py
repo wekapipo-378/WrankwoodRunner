@@ -21,8 +21,17 @@ import pytest
 
 from wwr.domain.axis import AxisAction
 from wwr.domain.geometry import ViewportGeometry
-from wwr.domain.state import ClockSnapshot, FramePacket, HudSnapshot, OcrSnapshot, RoiTick
+from wwr.domain.state import (
+    ClockSnapshot,
+    DeployedUnit,
+    FramePacket,
+    HudSnapshot,
+    OcrSnapshot,
+    RoiTick,
+)
 from wwr.engine import AxisRecorder, BattleStateStore, WwrRuntime
+from wwr.engine import recorder as recorder_mod
+from wwr.engine import runtime_recording as runtime_recording_mod
 from wwr.perception.card_detector import (
     FLAG_TEMPLATE_PATH,
     OPER_AVATAR_MOVE,
@@ -30,6 +39,7 @@ from wwr.perception.card_detector import (
     CardDetector,
 )
 from wwr.perception.map_projector import MapProjector
+from wwr.perception.unit_panel import UnitPanel
 from wwr.platform.input_listener import (
     LLKHF_INJECTED,
     LLMHF_INJECTED,
@@ -181,16 +191,36 @@ class _FakeVerifier:
         return self.present
 
 
-def _paint_ready_label(frame: np.ndarray, skill_button: tuple[float, float]) -> np.ndarray:
-    """在技能按钮下面画一条黄绿色 READY 标签（BGR）。"""
-    out = frame.copy()
-    h, w = out.shape[:2]
-    sx, sy = skill_button
-    x0, x1 = int((sx - 0.03) * w), int((sx + 0.05) * w)
-    y0, y1 = int((sy + 0.095) * h), int((sy + 0.135) * h)
-    out[y0:y1, x0:x1] = (60, 230, 200)
-    out.setflags(write=False)
-    return out
+class _FakeLineOcr:
+    """假的认字：read_line 固定返回 text，记下读过的图。"""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.calls: list[np.ndarray] = []
+
+    def read_line(self, img: np.ndarray) -> str:
+        self.calls.append(img)
+        return self.text
+
+    def latest(self) -> OcrSnapshot:
+        return OcrSnapshot()
+
+
+PANEL_FIX = Path(__file__).resolve().parents[1] / "fixtures" / "unit_panel"
+
+
+@pytest.fixture(autouse=True)
+def _record_log_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """录轴日志别写进真的 out/logs：记下开 / 关了几次。"""
+    calls: list[str] = []
+
+    def _start(prefix: str = "run") -> str:
+        calls.append("start:" + prefix)
+        return str(tmp_path / f"{prefix}.log")
+
+    monkeypatch.setattr(runtime_recording_mod, "start_session_log", _start)
+    monkeypatch.setattr(runtime_recording_mod, "stop_session_log", lambda: calls.append("stop"))
+    return calls
 
 
 class _FakeCaptureBus:
@@ -384,7 +414,9 @@ class TestInputListenerFilter:
 # 4. AxisRecorder state machine tests
 # ---------------------------------------------------------------------------
 class TestAxisRecorderStateMachine:
-    def _make_harness(self, *, left: int = 100, top: int = 50) -> dict[str, Any]:
+    def _make_harness(
+        self, *, left: int = 100, top: int = 50, with_projector: bool = True, ocr_service: Any = None
+    ) -> dict[str, Any]:
         pat_myrtle = _make_distinct_pattern(101, 60)
         pat_silver = _make_distinct_pattern(202, 60)
         frame, clicks = _build_synthetic_card_frame([pat_myrtle, pat_silver], width=1280, height=720)
@@ -406,8 +438,8 @@ class TestAxisRecorderStateMachine:
             get_frame_fn=lambda: frame_ref[0],
             get_geom_fn=lambda: geom,
             card_detector=det,
-            projector_fn=lambda: proj,
-            ocr_service=None,
+            projector_fn=(lambda: proj) if with_projector else (lambda: None),
+            ocr_service=ocr_service,
             on_action=emitted.append,
             verifier=verifier,  # type: ignore[arg-type]
             card_timeout_s=0.15,
@@ -585,20 +617,34 @@ class TestAxisRecorderStateMachine:
 # 4a. 录轴：鼠标点技能 / 撤退按钮、E / Q 都看画面判（用户 2026-12-17 定）
 # ---------------------------------------------------------------------------
 class TestAxisRecorderUnitButtons:
+    """按钮位置在画面上找（unit_panel）；测试图是 1-7 选中望（READY）/ 选中 Castle-3（没技能），缩到 1280x720。"""
+
     _make_harness = TestAxisRecorderStateMachine._make_harness
+    # wang_ready_1920.png 缩到 1280x720 后：撤退图标、技能按钮的中心（内容区像素）
+    RETREAT = (596, 212)
+    SKILL = (882, 428)
+
+    def _harness(self, fixture: str = "wang_ready_1920.png", **kw: Any) -> dict[str, Any]:
+        h = self._make_harness(**kw)
+        img = cv2.imdecode(np.fromfile(str(PANEL_FIX / fixture), np.uint8), cv2.IMREAD_COLOR)
+        img = cv2.resize(img, (1280, 720), interpolation=cv2.INTER_AREA)
+        img.setflags(write=False)
+        h["frame_ref"][0] = img
+        return h
 
     def _select(self, h: dict[str, Any], tile: str = "D2", *, frame: int = 300, seq: int = 10) -> None:
         """点地图选中格子上的干员；之后画面进子弹时间。"""
         rec: AxisRecorder = h["recorder"]
         _, vf, _ = h["proj"].query(tile)
         x, y = h["geom"].map_ratio_to_screen(vf[0], vf[1])
+        _set_hud(h["store"], frame - 1, seq=seq - 1, bullet=False)
         rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
         rec.process_event(RawInputEvent("lbutton_up", x=x, y=y))
         _set_hud(h["store"], frame, seq=seq, bullet=True)
 
-    def _click(self, h: dict[str, Any], ratio: tuple[float, float]) -> None:
+    def _click(self, h: dict[str, Any], px: tuple[int, int]) -> None:
         rec: AxisRecorder = h["recorder"]
-        x, y = h["geom"].map_ratio_to_screen(*ratio)
+        x, y = h["geom"].content_px_to_screen(*px)
         rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
         rec.process_event(RawInputEvent("lbutton_up", x=x + 2, y=y + 1))
 
@@ -606,12 +652,10 @@ class TestAxisRecorderUnitButtons:
         h["recorder"]._deployed_map["D2"] = "桃金娘"
 
     def test_click_skill_button_with_ready_then_bullet_exit_records_skill(self) -> None:
-        h = self._make_harness()
+        h = self._harness()
         self._with_deployed(h)
-        proj: MapProjector = h["proj"]
-        h["frame_ref"][0] = _paint_ready_label(h["frame_ref"][0], proj.skill_button)
         self._select(h)
-        self._click(h, proj.skill_button)
+        self._click(h, self.SKILL)
         _set_hud(h["store"], 301, seq=11, bullet=False)
         assert h["recorder"].wait_judges()
         act = h["emitted"][-1]
@@ -619,47 +663,76 @@ class TestAxisRecorderUnitButtons:
         assert h["recorder"].recorded_count == 1
 
     def test_click_skill_button_but_bullet_stays_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
-        h = self._make_harness()
+        h = self._harness()
         self._with_deployed(h)
-        proj: MapProjector = h["proj"]
-        h["frame_ref"][0] = _paint_ready_label(h["frame_ref"][0], proj.skill_button)
         self._select(h)
         with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
-            self._click(h, proj.skill_button)
+            self._click(h, self.SKILL)
             _set_hud(h["store"], 301, seq=11, bullet=True)  # 还在子弹时间：没生效
             assert h["recorder"].wait_judges()
         assert h["emitted"] == []
         assert "没退出子弹时间" in caplog.text
 
-    def test_click_skill_spot_without_ready_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
-        # 没技能的单位那里是空地（或技能没转好）：点了不记
-        h = self._make_harness()
+    def test_skill_button_turning_stop_counts_even_if_panel_stays(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 点完技能面板没关（还在子弹时间），但按钮从 READY 变成了 STOP：也算开了技能
+        h = self._harness()
+        self._with_deployed(h)
+        self._select(h)
+        self._click(h, self.SKILL)
+        stop_panel = UnitPanel(
+            scale=1.23, origin=0.0, bar=334.0, width=1280, height=720,
+            retreat=(596.0, 212.0), button=(878.0, 424.0), stop=True,
+        )
+        monkeypatch.setattr(recorder_mod, "find_unit_panel", lambda _f: stop_panel)
+        _set_hud(h["store"], 301, seq=11, bullet=True)
+        assert h["recorder"].wait_judges()
+        assert [(a.kind, a.unit) for a in h["emitted"]] == [("skill", "桃金娘")]
+
+    def test_click_skill_spot_of_unit_without_skill_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
+        # Castle-3 没技能：那个位置是空地，点了不记
+        h = self._harness("castle3_no_skill_1278.png")
         self._with_deployed(h)
         self._select(h)
         with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
-            self._click(h, h["proj"].skill_button)
+            self._click(h, (int(829 * 1280 / 1278), 395))
             _set_hud(h["store"], 301, seq=11, bullet=False)
             assert h["recorder"].wait_judges()
         assert h["emitted"] == []
-        assert "READY" in caplog.text
+        assert "READY / STOP" in caplog.text
 
     def test_click_button_spot_when_nothing_selected_is_plain_click(self) -> None:
-        h = self._make_harness()
+        h = self._harness()
         self._with_deployed(h)
-        proj: MapProjector = h["proj"]
-        h["frame_ref"][0] = _paint_ready_label(h["frame_ref"][0], proj.skill_button)
         _set_hud(h["store"], 300, seq=10, bullet=False)  # 没在子弹时间 = 没选中干员
-        self._click(h, proj.skill_button)
+        self._click(h, self.SKILL)
         _set_hud(h["store"], 301, seq=11, bullet=False)
         assert h["recorder"].wait_judges()
         assert h["emitted"] == []
 
+    def test_drag_off_button_or_attack_range_button_not_recorded(self) -> None:
+        h = self._harness()
+        self._with_deployed(h)
+        self._select(h)
+        rec: AxisRecorder = h["recorder"]
+        x, y = h["geom"].content_px_to_screen(*self.SKILL)
+        rec.process_event(RawInputEvent("lbutton_down", x=x, y=y))
+        rec.process_event(RawInputEvent("lbutton_up", x=x + 100, y=y + 60))  # 按在按钮上拖走了
+        # 技能按钮右边的"显示攻击范围"方格按钮（1920 宽下约 (1510,614)）
+        gx, gy = h["geom"].content_px_to_screen(1007, 409)
+        rec.process_event(RawInputEvent("lbutton_down", x=gx, y=gy))
+        rec.process_event(RawInputEvent("lbutton_up", x=gx, y=gy))
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert rec.wait_judges()
+        assert h["emitted"] == []
+
     def test_click_retreat_button_and_card_back_records_retreat(self) -> None:
-        h = self._make_harness()
+        h = self._harness()
         self._with_deployed(h)
         self._select(h, frame=450)
         h["verifier"].present = True
-        self._click(h, h["proj"].retreat_button)
+        self._click(h, self.RETREAT)
         _set_hud(h["store"], 451, seq=11, bullet=False)
         assert h["recorder"].wait_judges()
         act = h["emitted"][-1]
@@ -667,17 +740,68 @@ class TestAxisRecorderUnitButtons:
         assert "D2" not in h["recorder"].deployed_map
 
     def test_click_retreat_but_card_not_back_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
-        h = self._make_harness()
+        h = self._harness()
         self._with_deployed(h)
         self._select(h, frame=450)
         h["verifier"].present = False
         with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
-            self._click(h, h["proj"].retreat_button)
+            self._click(h, self.RETREAT)
             _set_hud(h["store"], 451, seq=11, bullet=False)
             assert h["recorder"].wait_judges()
         assert h["emitted"] == []
         assert h["recorder"].deployed_map["D2"] == "桃金娘"
         assert "卡回到待部署区" in caplog.text
+
+    def test_without_map_reads_name_from_panel(self) -> None:
+        # 没关卡地图：点地图认不出格子，改读左边面板上的名字；读歪一个字也对得上已部署的干员
+        ocr = _FakeLineOcr("桃金螂")
+        h = self._harness(with_projector=False, ocr_service=ocr)
+        h["store"].add_deployed(DeployedUnit(unit="桃金娘"))
+        _set_hud(h["store"], 299, seq=9, bullet=False)
+        x, y = h["geom"].content_px_to_screen(400, 400)
+        h["recorder"].process_event(RawInputEvent("lbutton_down", x=x, y=y))
+        h["recorder"].process_event(RawInputEvent("lbutton_up", x=x, y=y))
+        _set_hud(h["store"], 300, seq=10, bullet=True)
+        h["verifier"].present = True
+        self._click(h, self.RETREAT)
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert h["recorder"].wait_judges()
+        act = h["emitted"][-1]
+        assert (act.kind, act.unit, act.pos) == ("retreat", "桃金娘", None)
+        assert ocr.calls and ocr.calls[0].shape[0] >= 20  # 读的是名字那一行
+
+    @pytest.mark.parametrize("read", ["望", " 望。", "W"])
+    def test_without_map_single_char_name_is_kept(self, read: str) -> None:
+        # 单字名（望、W）：panel_name 要求至少 2 个字，读面板名字那一行时要放行
+        h = self._harness(with_projector=False, ocr_service=_FakeLineOcr(read))
+        _set_hud(h["store"], 300, seq=10, bullet=True)
+        self._click(h, self.SKILL)
+        _set_hud(h["store"], 301, seq=11, bullet=False)
+        assert h["recorder"].wait_judges()
+        assert [(a.kind, a.unit) for a in h["emitted"]] == [("skill", read.strip(" 。"))]
+
+    @pytest.mark.parametrize("read", ["5", "。"])
+    def test_without_map_single_digit_or_noise_is_not_a_name(
+        self, read: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        h = self._harness(with_projector=False, ocr_service=_FakeLineOcr(read))
+        _set_hud(h["store"], 300, seq=10, bullet=True)
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            self._click(h, self.SKILL)
+            _set_hud(h["store"], 301, seq=11, bullet=False)
+            assert h["recorder"].wait_judges()
+        assert h["emitted"] == []
+        assert "认不出是哪个干员" in caplog.text
+
+    def test_without_map_and_unreadable_name_logs_reason(self, caplog: pytest.LogCaptureFixture) -> None:
+        h = self._harness(with_projector=False, ocr_service=_FakeLineOcr(""))
+        _set_hud(h["store"], 300, seq=10, bullet=True)
+        with caplog.at_level(logging.WARNING, logger="wwr.engine.recorder"):
+            self._click(h, self.SKILL)
+            _set_hud(h["store"], 301, seq=11, bullet=False)
+            assert h["recorder"].wait_judges()
+        assert h["emitted"] == []
+        assert "认不出是哪个干员" in caplog.text
 
     def test_press_e_without_bullet_not_recorded(self, caplog: pytest.LogCaptureFixture) -> None:
         h = self._make_harness()
@@ -970,6 +1094,28 @@ class TestWwrRuntimeRecordingIntegration:
         listener.feed_event(RawInputEvent("key_down", vk=VK_E))
         assert rt.get_state_dict()["recorded_count"] == 3
 
+        rt.shutdown()
+
+    def test_start_recording_reloads_map_and_writes_log(
+        self, tmp_path: Path, _record_log_in_tmp: list[str]
+    ) -> None:
+        # 启动时的资源检查会把 _current_projector 清成 None：开始录轴要按关卡代号重新加载
+        levels_file = tmp_path / "levels.json"
+        levels_file.write_text(json.dumps([_make_sample_level("1-7")]), encoding="utf-8")
+        rt = WwrRuntime(
+            axes_dir=str(tmp_path / "axes"),
+            levels_path=str(levels_file),
+            input_listener=LowLevelInputListener(install_hooks=False),
+            enable_hotkeys=False,
+            auto_discover_window=False,
+        )
+        rt.new_axis("录轴测试", "1-7")
+        rt._current_projector = None
+        rt.start_recording()
+        assert rt._axis_recorder is not None
+        assert rt._axis_recorder._projector_fn() is not None
+        rt.stop_recording()
+        assert _record_log_in_tmp == ["start:record", "stop"]
         rt.shutdown()
 
     def test_start_recording_auto_creates_axis_and_blocks_while_running(

@@ -10,6 +10,7 @@ from typing import Any
 
 from wwr.domain.axis import AxisAction, AxisDocument, AxisMeta
 from wwr.domain.state import DeployedUnit
+from wwr.logging_setup import start_session_log, stop_session_log
 from wwr.perception import MapProjector
 
 from .recorder import AxisRecorder
@@ -75,6 +76,32 @@ class RecordingMixin:
             if self._doc is None:
                 self._doc = AxisDocument(meta=AxisMeta(name="录轴记录"))
                 self._axis_path = None
+            stage_code = self._doc.meta.stage_code
+
+        # 不沿用 _current_projector：启动时的资源检查（哪怕"已是最新"）会把它清成 None。
+        # 和开跑一样按关卡代号重新解析；解析不了照样录，只是部署记不了格子位置。
+        projector = self._resolve_projector(stage_code)
+        try:
+            log_path = start_session_log(prefix="record")
+        except Exception:
+            log_path = None
+            logger.debug("start_session_log failed", exc_info=True)
+        if projector is None:
+            logger.warning(
+                "录轴：轴没选关卡或本地没有关卡 %r 的地图，部署记不了格子位置、点地图认不出是谁"
+                "（技能 / 撤退会改读面板上的名字）",
+                stage_code,
+            )
+        logger.info("录轴：开始（关卡 %s，日志 %s）", stage_code or "没选", log_path or "没写成")
+
+        with self._lock:
+            if self.is_running:
+                stop_session_log()
+                raise RuntimeError("轴正在运行中，请先停止再录轴")
+            if self.is_recording:
+                return {"recording": True, "recorded_count": self.recorded_count}
+            if projector is not None:
+                self._current_projector = projector
             recorder = AxisRecorder(
                 state_store=self._state_store,
                 get_frame_fn=self._clock_pump.latest_frame,
@@ -94,6 +121,7 @@ class RecordingMixin:
             with self._lock:
                 if self._axis_recorder is recorder:
                     self._axis_recorder = None
+            stop_session_log()
             raise
         self._event_bus.publish("record_start", recording=True, recorded_count=0)
         return {"recording": True, "recorded_count": 0}
@@ -107,6 +135,8 @@ class RecordingMixin:
         was_recording = recorder.recording
         recorder.stop()
         count = int(recorder.recorded_count)
+        logger.info("录轴：停止，共记下 %d 个动作", count)
+        stop_session_log()
         with self._lock:
             self._last_recorded_count = count
         if was_recording:

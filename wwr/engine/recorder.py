@@ -12,12 +12,14 @@ and `OcrService` into structured `AxisAction` entries:
   * 等划方向时又在卡牌栏按到一张卡 = 重新拿卡。
   * 认不出卡、判不了成败的，不记，写日志。
   右键 / ESC / 顶部取消区直接回到 `IDLE`。
-- 技能 / 撤退：先点地图选中干员（`side=False`，名字从 `deployed_map`、`state_store.deployed`
-  或 `ocr.name` 找），再按 E / Q，或用鼠标点菱形面板上的技能 / 撤退按钮（位置按关卡地图数据算，
-  `MapProjector.skill_button` / `retreat_button`）。同样只当"想做"，看画面才记（用户 2026-12-17 定）：
+- 技能 / 撤退：先点地图选中干员，再按 E / Q，或用鼠标点菱形面板上的技能 / 撤退按钮。
+  按钮位置在画面上找（`unit_panel.find_unit_panel`，改写自 Cost-bar Plus，不靠关卡地图，用户 2026-12-17 定）：
+  红色撤退图标；技能按钮要有 READY 黄绿条或 STOP 停止开关才算能点。
+  是谁：先看点的那一格之前部署了谁（要关卡地图），没有就读左边面板上的名字。
+  同样只当"想做"，看画面才记：
   * 按下时要在子弹时间里（选中了干员），否则不算；
-  * 鼠标点技能按钮时，按钮下面要有 READY 标签（没技能的单位那里是空地，点了只会取消选中）；
   * 之后 0.3 秒内退出子弹时间才算生效（和执行轴按 E / Q 的判法一样）；
+    鼠标点技能时，按钮从 READY 变成 STOP（或反过来）也算；
   * 撤退还要看到这个干员的卡回到待部署区。
   判不了的不记，写日志。
 """
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -36,9 +39,10 @@ import numpy as np
 from wwr.domain.axis import AxisAction, Direction
 from wwr.domain.geometry import ViewportGeometry
 from wwr.perception.card_detector import CardDetector
-from wwr.perception.hud_detector import skill_ready_label_visible
 from wwr.perception.map_projector import MapProjector
-from wwr.perception.ocr_service import OcrService
+from wwr.perception.nav_detector import name_matches
+from wwr.perception.ocr_service import OcrService, panel_name
+from wwr.perception.unit_panel import UnitPanel, find_unit_panel
 from wwr.platform.input_listener import (
     VK_E,
     VK_ESC,
@@ -64,10 +68,34 @@ TOP_CANCEL_Y1: float = 0.10
 # 看卡判部署成败最多等多久：和执行轴一样（verifier.wait_target_card_consumed 的 0.9 秒）
 CARD_JUDGE_TIMEOUT_S: float = 0.9
 JUDGE_POLL_S: float = 0.03
-# 点在技能 / 撤退按钮上的判定圈半径：1280 宽画面下的像素（1920 宽下 90 像素，按钮约 200 像素宽）。
-# 望的"显示攻击范围"方格按钮在技能按钮右边约 190 像素（1920 宽），在圈外。
-UNIT_BUTTON_HIT_REF_PX: float = 60.0
 _ACTION_LABEL = {"skill": "技能", "retreat": "撤退"}
+
+
+class _ButtonPress:
+    """在选中干员的面板按钮上按下鼠标时看到的东西。"""
+
+    __slots__ = ("kind", "bullet", "panel", "frame")
+
+    def __init__(self, kind: UnitButton, bullet: bool | None, panel: UnitPanel, frame: np.ndarray) -> None:
+        self.kind = kind
+        self.bullet = bullet
+        self.panel = panel
+        self.frame = frame
+
+
+_EDGE_NOISE = re.compile(r"^[^0-9A-Za-z一-鿿]+|[^0-9A-Za-z一-鿿]+$")
+
+
+def _panel_name_line(raw: str | None) -> str | None:
+    """面板名字那一行读出的字：单字名（望、年、W）直接收；其余按 ``panel_name`` 筛。
+
+    ``panel_name`` 要求至少 2 个字，是怕整块面板里混进的零碎杂字；这里裁的正好只有名字那一行，
+    单个汉字或英文字母就是名字（用户 2026-12-17 定）。
+    """
+    s = _EDGE_NOISE.sub("", "".join(str(raw or "").split()))
+    if len(s) == 1 and ("一" <= s <= "鿿" or (s.isascii() and s.isalpha())):
+        return s
+    return panel_name(str(raw or ""))
 
 
 def _is_card_bar(ry: float, geom: ViewportGeometry) -> bool:
@@ -137,8 +165,8 @@ class AxisRecorder:
         self._idle_down_px: tuple[int, int] | None = None
         self._selected_pos: str | None = None
         self._selected_unit: str | None = None
-        # 在技能 / 撤退按钮上按下：(哪个按钮, 按下时在不在子弹时间, 按下时有没有 READY)
-        self._button_press: tuple[UnitButton, bool | None, bool | None] | None = None
+        # 在技能 / 撤退按钮上按下时看到的面板（松手时还在同一个按钮上才算点了）
+        self._button_press: _ButtonPress | None = None
 
         # Internal map of deployed tile -> unit name
         self._deployed_map: dict[str, str] = {}
@@ -321,31 +349,45 @@ class AxisRecorder:
         hit = proj.nearest_pos(rx, ry, side=side)
         return hit[0] if hit is not None else None
 
-    def _unit_button_at(self, rx: float, ry: float, geom: ViewportGeometry) -> UnitButton | None:
-        """点的位置落在选中干员的技能 / 撤退按钮判定圈里就返回是哪个。"""
-        proj = self._projector_fn()
-        if proj is None:
-            return None
-        radius = UNIT_BUTTON_HIT_REF_PX * geom.content_w / 1280.0
-        for kind, (bx, by) in (("skill", proj.skill_button), ("retreat", proj.retreat_button)):
-            if math.hypot((rx - bx) * geom.content_w, (ry - by) * geom.content_h) <= radius:
-                return kind  # type: ignore[return-value]
-        return None
-
     def _bullet_now(self) -> bool | None:
         """最新画面是不是子弹时间；倍速键看不清返回 None。"""
         hud = self._state_store.hud()
         return bool(hud.bullet) if hud.speed_drawn else None
 
-    def _skill_ready_now(self) -> bool | None:
-        proj = self._projector_fn()
-        if proj is None:
+    def _frame_xy(self, rx: float, ry: float, frame: np.ndarray) -> tuple[float, float]:
+        h, w = frame.shape[:2]
+        return rx * w, ry * h
+
+    def _look_panel(self, frame: np.ndarray | None) -> UnitPanel | None:
+        if frame is None or getattr(frame, "size", 0) == 0:
             return None
         try:
-            return skill_ready_label_visible(self._get_frame_fn(), proj.skill_button)
+            return find_unit_panel(frame)
         except Exception:
-            logger.debug("skill_ready_label_visible failed", exc_info=True)
+            logger.warning("录轴：看选中干员的面板出错", exc_info=True)
             return None
+
+    def _press_on_panel(self, rx: float, ry: float) -> _ButtonPress | None:
+        """选中干员（子弹时间）时按下鼠标：看画面，按在撤退 / 技能按钮上就记下来。"""
+        bullet = self._bullet_now()
+        if bullet is not True:
+            return None
+        frame = self._get_frame_fn()
+        panel = self._look_panel(frame)
+        if panel is None or frame is None:
+            return None
+        x, y = self._frame_xy(rx, ry, frame)
+        if panel.retreat_hit(x, y):
+            return _ButtonPress("retreat", bullet, panel, frame)
+        if panel.skill_hit(x, y):
+            if not panel.can_activate:
+                logger.warning(
+                    "录轴：点了技能按钮的位置，但没看到 READY / STOP（第 %d 帧），不记",
+                    max(0, int(self._state_store.clock().frame)),
+                )
+                return None
+            return _ButtonPress("skill", bullet, panel, frame)
+        return None
 
     def _emit(self, action: AxisAction) -> AxisAction:
         try:
@@ -378,9 +420,11 @@ class AxisRecorder:
         emitted: AxisAction | None = None
 
         if evt.kind == "key_down":
-            bullet = self._bullet_now() if int(evt.vk) in (VK_E, VK_Q) else None
+            unit_key = int(evt.vk) in (VK_E, VK_Q)
+            bullet = self._bullet_now() if unit_key else None
+            frame = self._get_frame_fn() if unit_key and bullet is True else None
             with self._lock:
-                self._handle_key_down_locked(evt.vk, bullet)
+                self._handle_key_down_locked(evt.vk, bullet, frame)
             return None
 
         mapped = self._screen_to_ratio(evt.x, evt.y)
@@ -420,12 +464,9 @@ class AxisRecorder:
                         self._selected_unit = None
                         return None
 
-            press: tuple[UnitButton, bool | None, bool | None] | None = None
+            press: _ButtonPress | None = None
             if state_now == "IDLE" and not _is_card_bar(ry, geom):
-                button = self._unit_button_at(rx, ry, geom)
-                if button is not None:
-                    ready = self._skill_ready_now() if button == "skill" else None
-                    press = (button, self._bullet_now(), ready)
+                press = self._press_on_panel(rx, ry)
             with self._lock:
                 self._handle_lbutton_down_locked(evt.x, evt.y, rx, ry, geom)
                 if self._state == "IDLE":
@@ -439,7 +480,7 @@ class AxisRecorder:
 
         return None
 
-    def _handle_key_down_locked(self, vk: int, bullet: bool | None) -> None:
+    def _handle_key_down_locked(self, vk: int, bullet: bool | None, frame: np.ndarray | None) -> None:
         code = int(vk)
         if code == VK_ESC:
             if self._state in ("DRAGGING_CARD", "AWAITING_ORIENT"):
@@ -454,26 +495,35 @@ class AxisRecorder:
         if self._state != "IDLE":
             return
         if code == VK_E:
-            self._start_unit_action_locked("skill", "按 E", bullet)
+            self._start_unit_action_locked("skill", "按 E", bullet, image=frame)
         elif code == VK_Q:
-            self._start_unit_action_locked("retreat", "按 Q", bullet)
+            self._start_unit_action_locked("retreat", "按 Q", bullet, image=frame)
 
-    def _start_unit_action_locked(self, kind: UnitButton, via: str, bullet: bool | None) -> None:
-        """选中干员后按了 E / Q 或点了按钮：先当候选，后台看画面判生没生效。"""
-        unit = self._selected_unit or self._current_ocr_name()
+    def _start_unit_action_locked(
+        self,
+        kind: UnitButton,
+        via: str,
+        bullet: bool | None,
+        *,
+        image: np.ndarray | None = None,
+        panel: UnitPanel | None = None,
+    ) -> None:
+        """选中干员后按了 E / Q 或点了按钮：先当候选，后台看画面判生没生效。
+
+        ``image`` 是按下那一刻的画面（认名字用）；``panel`` 是鼠标点按钮时已经看到的面板。
+        """
+        unit = self._selected_unit
         pos = self._selected_pos
         self._selected_pos = None
         self._selected_unit = None
-        if not unit and not pos:
-            return
         what = _ACTION_LABEL[kind]
         frame = max(0, int(self._state_store.clock().frame))
         if bullet is not True:
             why = "看不清倍速键" if bullet is None else "没在子弹时间（没选中干员）"
-            logger.warning("录轴：%s %s（%s，第 %d 帧）时%s，不记", what, unit or pos, via, frame, why)
+            logger.warning("录轴：%s %s（%s，第 %d 帧）时%s，不记", what, unit or pos or "没认出是谁", via, frame, why)
             return
         seq = int(self._state_store.hud().pkt_seq)
-        self._spawn_judge(self._judge_unit_action, kind, via, unit, pos, frame, seq)
+        self._spawn_judge(self._judge_unit_action, kind, via, unit, pos, frame, seq, image, panel)
 
     def _handle_lbutton_down_locked(
         self,
@@ -566,18 +616,18 @@ class AxisRecorder:
         if math.hypot(int(x) - down_px[0], int(y) - down_px[1]) >= DRAG_MIN_PX:
             return None
 
-        # 选中干员后点在技能 / 撤退按钮上（按下时在子弹时间里）
-        if press is not None and press[1] is True and self._unit_button_at(rx, ry, geom) == press[0]:
-            kind, bullet, ready = press
-            if kind == "skill" and ready is not True:
-                logger.warning(
-                    "录轴：点了技能按钮的位置，但下面没看到 READY（%s，第 %d 帧），不记",
-                    self._selected_unit or self._selected_pos or "没认出是谁",
-                    max(0, int(self._state_store.clock().frame)),
+        # 选中干员后点在技能 / 撤退按钮上：按下、松手都在同一个按钮上（面板用按下时看到的）
+        if press is not None:
+            ux, uy = self._frame_xy(rx, ry, press.frame)
+            hit = press.panel.retreat_hit(ux, uy) if press.kind == "retreat" else press.panel.skill_hit(ux, uy)
+            if hit:
+                via = "点撤退按钮" if press.kind == "retreat" else (
+                    "点技能按钮关技能" if press.panel.stop else "点技能按钮"
+                )
+                self._start_unit_action_locked(
+                    press.kind, via, press.bullet, image=press.frame, panel=press.panel
                 )
                 return None
-            self._start_unit_action_locked(kind, "点" + _ACTION_LABEL[kind] + "按钮", bullet)
-            return None
 
         pos = self._nearest_tile(rx, ry, side=False)
         unit = self._lookup_unit_at_pos(pos)
@@ -672,21 +722,79 @@ class AxisRecorder:
                 return "bright"
             self._wake.wait(self._poll_s)
 
+    def _known_names(self) -> list[str]:
+        with self._lock:
+            names = list(self._deployed_map.values())
+        names += [d.unit for d in self._state_store.deployed() if d.unit]
+        names += self._scope() or []
+        return list(dict.fromkeys(n for n in names if n))
+
+    def _read_panel_name(self, image: np.ndarray | None, panel: UnitPanel | None) -> str | None:
+        """读左边面板上的干员名；和已部署 / 轴里用到的干员最多差 1 个字就当是他。"""
+        if image is None or self._ocr_service is None:
+            return None
+        if panel is None:
+            panel = self._look_panel(image)
+        if panel is None:
+            return None
+        crop = panel.name_crop(image)
+        if crop is None:
+            return None
+        try:
+            read = _panel_name_line(self._ocr_service.read_line(crop))
+        except Exception:
+            logger.debug("read_line failed for panel name", exc_info=True)
+            return None
+        if not read:
+            return None
+        for known in self._known_names():
+            if name_matches(read, known):
+                return known
+        return read
+
+    def _skill_toggled(self, before: UnitPanel | None) -> bool:
+        """点技能按钮后：按钮从 READY 变成 STOP、或从 STOP 变回 READY（面板没关也算点成了）。"""
+        if before is None:
+            return False
+        now = self._look_panel(self._get_frame_fn())
+        if now is None or now.button is None:
+            return False
+        return (before.ready and now.stop) or (before.stop and now.ready)
+
     def _judge_unit_action(
-        self, kind: UnitButton, via: str, unit: str | None, pos: str | None, frame: int, seq: int
+        self,
+        kind: UnitButton,
+        via: str,
+        unit: str | None,
+        pos: str | None,
+        frame: int,
+        seq: int,
+        image: np.ndarray | None = None,
+        panel: UnitPanel | None = None,
     ) -> None:
         """技能 / 撤退：KEY_CONFIRM 内退出子弹时间才算生效；撤退还要看到卡回到待部署区。"""
         what = _ACTION_LABEL[kind]
-        who = unit or pos
+        if not unit:
+            unit = self._read_panel_name(image, panel) or self._current_ocr_name()
+        who = unit or pos or "没认出是谁"
         deadline = time.monotonic() + KEY_CONFIRM
         while self._fresh_bullet(seq) is not False:
             if time.monotonic() >= deadline:
+                if kind == "skill" and self._skill_toggled(panel):
+                    break
                 logger.warning(
                     "录轴：%s %s（%s，第 %d 帧）后 %.1f 秒内没退出子弹时间，判没生效，不记",
                     what, who, via, frame, KEY_CONFIRM,
                 )
                 return
             self._wake.wait(self._poll_s)
+
+        if not unit and not pos:
+            logger.warning(
+                "录轴：%s（%s，第 %d 帧）生效了，但认不出是哪个干员（面板上的名字没读出来），不记",
+                what, via, frame,
+            )
+            return
 
         if kind == "retreat":
             if not unit:
@@ -713,6 +821,7 @@ class AxisRecorder:
                     for k in [k for k, v in self._deployed_map.items() if v == unit]:
                         self._deployed_map.pop(k, None)
             self._recorded_count += 1
+        logger.info("录轴：记下 %s %s（%s，第 %d 帧）", what, who, via, frame)
         self._emit(action)
 
     def _card_back(self, unit: str) -> bool | None:
