@@ -1,4 +1,4 @@
-"""轴文件读写：列出、打开、新建、保存、导入 JSON / xlsx、导出战报、地图。
+"""轴文件读写：列出、打开、新建、保存、导入 JSON、地图。
 
 从 runtime.py 原样搬出来（只挪位置）；状态（``_doc``、``_lock`` 等）仍在 ``WwrRuntime.__init__`` 里建。
 """
@@ -7,19 +7,15 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime
 from typing import Any
 
 from wwr.domain.axis import AxisDocument, AxisMeta
 from wwr.io import (
-    export_report_xlsx,
-    import_wwr_xlsx,
     list_axis_files,
     load_axis_json,
     parse_axis_json,
     save_axis_json,
 )
-from wwr.paths import app_root
 from wwr.perception import MapProjector
 
 # 和 runtime.py 同名，日志里显示的来源不变
@@ -136,13 +132,9 @@ class AxisFilesMixin:
         if not os.path.isfile(resolved):
             raise FileNotFoundError(f"找不到轴文件：{resolved}")
         ext = os.path.splitext(resolved)[1].lower()
-        if ext == ".xlsx":
-            doc, warnings = import_wwr_xlsx(resolved)
-            axis_path = None
-        elif ext == ".json":
-            doc, warnings, axis_path = load_axis_json(resolved), [], resolved
-        else:
-            raise ValueError(f"不支持的轴文件格式：{ext}（仅支持 .json / .xlsx）")
+        if ext != ".json":
+            raise ValueError(f"不支持的轴文件格式：{ext}（仅支持 .json）")
+        doc, warnings, axis_path = load_axis_json(resolved), [], resolved
         map_payload = self._apply_doc(
             doc, axis_path=axis_path, event_kind="axis_loaded", event_path=resolved, reset_results=True
         )
@@ -192,26 +184,3 @@ class AxisFilesMixin:
             doc, axis_path=None, event_kind="axis_loaded", event_path=None, reset_results=True
         )
         return doc, map_payload
-
-    def import_xlsx_file(self, path: str) -> tuple[AxisDocument, list[str], dict[str, Any] | None]:
-        resolved = self._resolve_axis_path(path)
-        doc, warnings = import_wwr_xlsx(resolved)
-        map_payload = self._apply_doc(
-            doc, axis_path=None, event_kind="axis_loaded", event_path=resolved, reset_results=True
-        )
-        return doc, warnings, map_payload
-
-    def export_report(self, path: str | None = None) -> str:
-        with self._lock:
-            doc = self._doc
-        if doc is None:
-            raise ValueError("当前没有已加载的轴，无法导出战报")
-        if path is not None and str(path).strip():
-            target = os.path.abspath(str(path).strip())
-        else:
-            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            stem = _sanitize_filename(doc.meta.name or doc.meta.stage_code, "axis")
-            target = os.path.join(app_root(), "out", "reports", f"{stem}_{stamp}_report.xlsx")
-        saved = export_report_xlsx(doc, self._state_store.snapshot().results, target)
-        self._event_bus.publish("report_exported", path=saved)
-        return saved

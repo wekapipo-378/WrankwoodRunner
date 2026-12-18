@@ -789,10 +789,6 @@ def test_wwr_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
         assert imp_doc.meta.name == "导入轴"
         assert imp_doc.settings.clock_mode == "hybrid"
 
-        # Export report xlsx
-        report_path = rt.export_report(str(tmp_path / "report.xlsx"))
-        assert os.path.isfile(report_path)
-
         # Check state dict reflects updated axis
         state1 = rt.get_state_dict()
         assert state1["axis"]["meta"]["name"] == "导入轴"
@@ -811,7 +807,6 @@ def test_wwr_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
             "fastapi",
             "uvicorn",
             "windows_capture",
-            "openpyxl",
             "admin_privileges",
             "winrt_ocr",
             "out_writable",

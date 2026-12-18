@@ -221,7 +221,7 @@ def save_axis_json(doc: AxisDocument, path: str) -> None:
 
 
 def list_axis_files(directory: str | None = None) -> list[dict[str, Any]]:
-    """Scan `.json` and `.xlsx` axis files under `app_root()/axes` (or given dir)."""
+    """Scan `.json` axis files under `app_root()/axes` (or given dir)."""
     root = directory if directory is not None else os.path.join(app_root(), "axes")
     if not os.path.isdir(root):
         return []
@@ -236,7 +236,7 @@ def list_axis_files(directory: str | None = None) -> list[dict[str, Any]]:
                 continue
             stem, ext = os.path.splitext(name)
             ext_lower = ext.lower()
-            if ext_lower not in (".json", ".xlsx"):
+            if ext_lower != ".json":
                 continue
             stat = entry.stat()
             items.append(

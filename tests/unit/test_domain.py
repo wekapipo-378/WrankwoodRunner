@@ -51,7 +51,6 @@ def test_domain_has_no_win32_opencv_or_upper_layer_imports():
         "win32com",
         "ctypes",
         "windows_capture",
-        "openpyxl",
         "wwr.io",
         "wwr.platform",
         "wwr.perception",

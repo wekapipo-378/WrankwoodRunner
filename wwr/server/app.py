@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import email.policy
 import inspect
 import json
 import logging
 import os
-import re
 import uuid
 from contextlib import asynccontextmanager
-from email.parser import BytesParser
 from typing import Any
 
 import anyio
@@ -76,8 +73,6 @@ npm run build</pre>
 </html>
 """
 
-_FILENAME_SAFE_RE = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff]+")
-
 
 class LoadAxisRequest(BaseModel):
     path: str
@@ -95,10 +90,6 @@ class SaveAxisRequest(BaseModel):
 
 class ImportJsonRequest(BaseModel):
     raw: str
-
-
-class ExportReportRequest(BaseModel):
-    path: str | None = None
 
 
 class StartRunRequest(BaseModel):
@@ -166,49 +157,6 @@ def _validate_axis_dict(payload: dict[str, Any]) -> AxisDocument:
         return parse_axis_json(raw)
     except AxisFormatError as exc:
         raise _axis_error_http(exc) from exc
-
-
-def _extract_uploaded_file(content_type: str, body: bytes) -> tuple[str, bytes]:
-    """Parse ``multipart/form-data`` using stdlib ``email.parser`` (zero python-multipart dep)."""
-    if not body:
-        raise _bad_request("上传内容为空")
-    header_bytes = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode(
-        "latin-1", errors="ignore"
-    )
-    msg = BytesParser(policy=email.policy.default).parsebytes(header_bytes + body)
-    if not msg.is_multipart():
-        raise _bad_request("无效的 multipart/form-data 请求")
-
-    fallback_part = None
-    selected_part = None
-    for part in msg.iter_parts():
-        field_name = part.get_param("name", header="content-disposition")
-        filename = part.get_filename()
-        if field_name == "file":
-            selected_part = part
-            break
-        if filename and fallback_part is None:
-            fallback_part = part
-
-    chosen = selected_part or fallback_part
-    if chosen is None:
-        raise _bad_request("未找到上传文件字段（file）")
-
-    filename = chosen.get_filename() or "upload.xlsx"
-    payload = chosen.get_payload(decode=True)
-    if not payload:
-        raise _bad_request("上传的 .xlsx 文件为空")
-    return filename, payload
-
-
-def _sanitize_filename(name: str) -> str:
-    base = os.path.basename(name or "upload.xlsx").strip()
-    cleaned = _FILENAME_SAFE_RE.sub("_", base).strip("._")
-    if not cleaned:
-        cleaned = "upload.xlsx"
-    if not cleaned.lower().endswith(".xlsx"):
-        cleaned = f"{cleaned}.xlsx"
-    return cleaned
 
 
 def _build_ws_state_snapshot(runtime: Any) -> dict[str, Any]:
@@ -379,70 +327,6 @@ def create_app(
             "warnings": [],
             "map": map_payload,
         }
-
-    @app.post("/api/axes/import-xlsx")
-    async def import_xlsx(request: Request) -> dict[str, Any]:
-        content_type = request.headers.get("content-type", "")
-        lowered = content_type.lower()
-
-        if "multipart/form-data" in lowered:
-            body = await request.body()
-            filename, data = _extract_uploaded_file(content_type, body)
-            upload_dir = os.path.join(app_root(), "out", "uploads")
-            os.makedirs(upload_dir, exist_ok=True)
-            tmp_path = os.path.join(
-                upload_dir,
-                f"{uuid.uuid4().hex}_{_sanitize_filename(filename)}",
-            )
-            try:
-                with open(tmp_path, "wb") as fh:
-                    fh.write(data)
-                doc, warnings, map_payload = await anyio.to_thread.run_sync(
-                    runtime.import_xlsx_file, tmp_path
-                )
-            except AxisFormatError as exc:
-                raise _axis_error_http(exc) from exc
-            except (OSError, ValueError) as exc:
-                raise _bad_request(str(exc)) from exc
-            finally:
-                try:
-                    if os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                except OSError:
-                    logger.debug("Failed to remove temp upload %s", tmp_path, exc_info=True)
-        else:
-            try:
-                body_json = await request.json()
-            except Exception as exc:
-                raise _bad_request("请提供 JSON {'path': ...} 或 multipart/form-data 文件上传") from exc
-            path = body_json.get("path") if isinstance(body_json, dict) else None
-            if not isinstance(path, str) or not path.strip():
-                raise _bad_request("缺少有效的文件路径 path")
-            try:
-                doc, warnings, map_payload = await anyio.to_thread.run_sync(
-                    runtime.import_xlsx_file, path.strip()
-                )
-            except FileNotFoundError as exc:
-                raise _not_found(f"Excel 文件不存在：{path}") from exc
-            except AxisFormatError as exc:
-                raise _axis_error_http(exc) from exc
-            except (OSError, ValueError) as exc:
-                raise _bad_request(str(exc)) from exc
-
-        return {
-            "axis": _serialize_axis(doc),
-            "warnings": list(warnings),
-            "map": map_payload,
-        }
-
-    @app.post("/api/axes/export-report")
-    def export_report(req: ExportReportRequest | None = None) -> dict[str, str]:
-        target = req.path if req is not None else None
-        try:
-            out_path = runtime.export_report(path=target)
-        except (OSError, ValueError, RuntimeError) as exc:
-            raise _bad_request(str(exc)) from exc
-        return {"path": out_path}
 
     @app.get("/api/axes/ai-prompt")
     def get_ai_prompt() -> dict[str, str]:

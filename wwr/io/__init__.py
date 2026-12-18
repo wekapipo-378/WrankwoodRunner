@@ -1,4 +1,4 @@
-"""WWR v2 persistence and format adaptation layer (JSON / openpyxl / run logs)."""
+"""WWR v2 persistence and format adaptation layer (JSON / run logs)."""
 
 from .json_store import (
     AxisFormatError,
@@ -9,7 +9,6 @@ from .json_store import (
     save_axis_json,
 )
 from .run_recorder import CLOCK_FIELDS, INPUT_FIELDS, PAUSE_FIELDS, RunRecorder
-from .xlsx_adapter import export_report_xlsx, import_wwr_xlsx
 
 __all__ = [
     "AxisFormatError",
@@ -18,8 +17,6 @@ __all__ = [
     "save_axis_json",
     "list_axis_files",
     "build_ai_conversion_prompt",
-    "import_wwr_xlsx",
-    "export_report_xlsx",
     "CLOCK_FIELDS",
     "INPUT_FIELDS",
     "PAUSE_FIELDS",

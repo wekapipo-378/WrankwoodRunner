@@ -37,7 +37,6 @@ def run_runtime_selftest(
         ("fastapi", "fastapi"),
         ("uvicorn", "uvicorn"),
         ("windows_capture", "windows_capture"),
-        ("openpyxl", "openpyxl"),
     ):
         try:
             mod = importlib.import_module(mod_name)

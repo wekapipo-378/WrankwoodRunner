@@ -8,7 +8,6 @@ import {
   useWwrStore,
 } from '../stores/wwrStore'
 import {
-  baseFilename,
   formatBytes,
   formatFileTime,
   stripAxisExtension,
@@ -29,7 +28,6 @@ const openingPath = ref<string | null>(null)
 const newName = ref('新战术轴')
 const newStage = ref('')
 const saveFilename = ref(stripAxisExtension(runtime.axis_path) || '')
-const fileInputRef = ref<HTMLInputElement | null>(null)
 
 watch(
   () => runtime.axis_path,
@@ -45,14 +43,12 @@ function fileExt(item: AxisFileItem): string {
   const e = item.ext || item.type || ''
   if (e) return e.replace(/^\./, '').toLowerCase()
   const lower = (item.name || item.path || '').toLowerCase()
-  if (lower.endsWith('.xlsx')) return 'xlsx'
   if (lower.endsWith('.json')) return 'json'
   return ''
 }
 
 function fileFormatLabel(item: AxisFileItem): string {
   const ext = fileExt(item)
-  if (ext === 'xlsx') return 'Excel 模板'
   if (ext === 'json') return 'JSON'
   return ext.toUpperCase() || '文件'
 }
@@ -79,10 +75,8 @@ async function onOpenFile(item: AxisFileItem): Promise<void> {
   working.value = true
   openingPath.value = item.path
   try {
-    const ext = fileExt(item)
-    const res =
-      ext === 'xlsx' ? await api.importXlsxPath(item.path) : await api.loadAxis(item.path)
-    applyLoadedAxis(res.axis, res.map, ext === 'json' ? item.path : null, res.warnings)
+    const res = await api.loadAxis(item.path)
+    applyLoadedAxis(res.axis, res.map, item.path, res.warnings)
     pushToast('success', `已打开轴：${stripAxisExtension(item.name)}`)
     emit('loaded')
   } catch (err) {
@@ -119,37 +113,6 @@ async function onSaveAs(): Promise<void> {
   }
 }
 
-async function onXlsxUpload(ev: Event): Promise<void> {
-  const input = ev.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  working.value = true
-  try {
-    const res = await api.importXlsxFile(file)
-    applyLoadedAxis(res.axis, res.map, null, res.warnings)
-    saveFilename.value = stripAxisExtension(file.name)
-    pushToast('success', `已导入模板：${file.name}`)
-    emit('loaded')
-  } catch (err) {
-    pushToast('error', `导入 .xlsx 失败: ${err instanceof Error ? err.message : ''}`)
-  } finally {
-    input.value = ''
-    working.value = false
-  }
-}
-
-async function onExportReport(): Promise<void> {
-  working.value = true
-  try {
-    const res = await api.exportReport()
-    pushToast('success', `已导出运行战报：${baseFilename(res.path)}`, 4500)
-  } catch (err) {
-    pushToast('error', `导出战报失败: ${err instanceof Error ? err.message : ''}`)
-  } finally {
-    working.value = false
-  }
-}
-
 onMounted(() => {
   void refreshFiles()
 })
@@ -160,7 +123,7 @@ onMounted(() => {
     <div>
       <h3 class="text-[15px] font-semibold text-[#33424a]">轴文件与导入导出</h3>
       <p class="text-[12px] text-[#8ba09b] mt-0.5">
-        点击列表直接打开本地轴，或新建空白轴、保存 JSON 与导入旧版 Excel 模板
+        点击列表直接打开本地轴，或新建空白轴、保存 JSON
       </p>
     </div>
 
@@ -282,26 +245,5 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Legacy Excel Import & Report Export -->
-    <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#e2eae7]">
-      <div class="text-[12.5px] text-[#8ba09b]">
-        兼容旧版 Excel 模板导入，及本次运行结果战报导出
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <input
-          ref="fileInputRef"
-          type="file"
-          accept=".xlsx"
-          class="hidden"
-          @change="onXlsxUpload"
-        />
-        <button type="button" class="btn-blue" :disabled="working" @click="fileInputRef?.click()">
-          上传 .xlsx 导入
-        </button>
-        <button type="button" class="btn-soft" :disabled="working" @click="onExportReport">
-          导出运行战报
-        </button>
-      </div>
-    </div>
   </section>
 </template>

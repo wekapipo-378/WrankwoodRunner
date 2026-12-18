@@ -168,29 +168,6 @@ export const api = {
     })
   },
 
-  importXlsxFile(file: File): Promise<AxisMutationResponse> {
-    const fd = new FormData()
-    fd.append('file', file)
-    return requestJson<AxisMutationResponse>('/api/axes/import-xlsx', {
-      method: 'POST',
-      body: fd,
-    })
-  },
-
-  importXlsxPath(path: string): Promise<AxisMutationResponse> {
-    return requestJson<AxisMutationResponse>('/api/axes/import-xlsx', {
-      method: 'POST',
-      body: JSON.stringify({ path }),
-    })
-  },
-
-  exportReport(path?: string): Promise<{ path: string }> {
-    return requestJson<{ path: string }>('/api/axes/export-report', {
-      method: 'POST',
-      body: JSON.stringify(path ? { path } : {}),
-    })
-  },
-
   getAiPrompt(): Promise<{ prompt: string }> {
     return requestJson<{ prompt: string }>('/api/axes/ai-prompt')
   },

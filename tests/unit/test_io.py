@@ -1,18 +1,15 @@
-"""Unit tests for wwr.io (json_store, xlsx_adapter, run_recorder)."""
+"""Unit tests for wwr.io (json_store, run_recorder)."""
 
 from __future__ import annotations
 
 import codecs
 import csv
 import json
-import os
 import re
 import threading
-import time
 from pathlib import Path
 
 import pytest
-from openpyxl import Workbook, load_workbook
 
 from wwr.domain.axis import (
     AxisAction,
@@ -21,21 +18,18 @@ from wwr.domain.axis import (
     AxisSettings,
 )
 from wwr.domain.events import RuntimeEvent
-from wwr.domain.state import ActionRuntimeResult, ClockSnapshot
+from wwr.domain.state import ClockSnapshot
 from wwr.io import (
     CLOCK_FIELDS,
     PAUSE_FIELDS,
     AxisFormatError,
     RunRecorder,
     build_ai_conversion_prompt,
-    export_report_xlsx,
-    import_wwr_xlsx,
     list_axis_files,
     load_axis_json,
     parse_axis_json,
     save_axis_json,
 )
-from wwr.paths import app_root
 
 # ---------------------------------------------------------------------------
 # json_store
@@ -140,22 +134,16 @@ def test_list_axis_files(tmp_path: Path) -> None:
     assert list_axis_files(str(tmp_path / "does_not_exist")) == []
 
     f_json = tmp_path / "a.json"
-    f_xlsx = tmp_path / "b.xlsx"
-    f_lock = tmp_path / "~$b.xlsx"
     f_hidden = tmp_path / ".secret.json"
     f_txt = tmp_path / "readme.txt"
 
     f_json.write_text("{}", encoding="utf-8")
-    time.sleep(0.02)
-    f_xlsx.write_bytes(b"fake")
-    f_lock.write_bytes(b"lock")
     f_hidden.write_text("{}", encoding="utf-8")
     f_txt.write_text("hi", encoding="utf-8")
 
     files = list_axis_files(str(tmp_path))
-    assert [f["name"] for f in files] == ["b.xlsx", "a.json"]
-    assert files[0]["type"] == "xlsx"
-    assert files[1]["type"] == "json"
+    assert [f["name"] for f in files] == ["a.json"]
+    assert files[0]["type"] == "json"
     assert all("path" in f and "updated_at" in f and "mtime" in f for f in files)
 
 
@@ -169,220 +157,6 @@ def test_build_ai_conversion_prompt_contains_valid_example() -> None:
     doc = parse_axis_json(match.group(1))
     assert doc.meta.stage_code == "1-7"
     assert len(doc.actions) >= 2
-
-
-# ---------------------------------------------------------------------------
-# xlsx_adapter
-# ---------------------------------------------------------------------------
-
-
-def test_import_real_wwr_template_xlsx() -> None:
-    template_path = os.path.join(app_root(), "wwr", "templates", "WWR_标准模板.xlsx")
-    assert os.path.exists(template_path), f"Missing template: {template_path}"
-
-    doc, warnings = import_wwr_xlsx(template_path)
-    # 模板里旧的操作提前量格子直接忽略，不再提示
-    assert warnings == []
-    assert doc.meta.name == "WWR_标准模板"
-    assert doc.settings.cost_rates == [100.0]
-    assert doc.settings.default_2x is True
-    assert doc.settings.start_pause is False
-    assert doc.settings.end_pause is True
-    assert doc.settings.pause_on_mark is True
-    assert doc.settings.blind_step is True
-    assert doc.settings.deploy_area_first is False  # 表里没写就先选中操作对象
-
-    assert len(doc.actions) == 1
-    act = doc.actions[0]
-    assert act.kind == "rate"
-    assert act.frame == 0
-    assert act.rate_mode == "auto"
-    assert act.rate_percent is None
-
-
-def test_import_xlsx_zero_rate_and_missing_deploy_fields(tmp_path: Path) -> None:
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "作战记录"
-    ws.append(
-        [
-            "帧号1",
-            "帧号2",
-            "操作",
-            "单位",
-            "坐标",
-            "朝向",
-            "简称",
-            "备注",
-            "是否运行",
-            "关卡名",
-            None,
-            "设置",
-        ]
-    )
-    ws.append([0, None, "回费速度", 0, None, None, None, "0回费段", "是", "H12-4", None, "可出现回费速度", "100%", "0%"])
-    ws.append([60, None, "回费速度", "0%", None, None, None, "保持0回费", "是", None, None, "1x操作提前量", 4])
-    ws.append([120, None, "部署", "桃金娘", None, None, None, "缺坐标与朝向", "是", None, None, "2x操作提前量", "5帧"])
-    ws.append([180, None, "部署", None, "D4", "右", None, "缺单位", "是", None, None, None, None])
-
-    xlsx_path = tmp_path / "zero_rate_and_warnings.xlsx"
-    wb.save(xlsx_path)
-    wb.close()
-
-    doc, warnings = import_wwr_xlsx(str(xlsx_path))
-
-    # 0% cost rate is preserved in settings with explicit warning
-    assert doc.settings.cost_rates == [100.0, 0.0]
-    assert any(
-        "设置中含 0% 回费率，纯费用条时钟无法计帧，请使用暂停键秒表或混合主备时钟" in w
-        for w in warnings
-    )
-
-    # 旧表里的操作提前量格子直接忽略，不再提示
-    assert not any("提前量" in w for w in warnings)
-
-    # 0 / 0% rate action rows preserved as manual 0.0 (not dropped)
-    assert len(doc.actions) == 4
-    assert doc.actions[0].kind == "rate"
-    assert doc.actions[0].rate_mode == "manual"
-    assert doc.actions[0].rate_percent == 0.0
-    assert doc.actions[1].kind == "rate"
-    assert doc.actions[1].rate_mode == "manual"
-    assert doc.actions[1].rate_percent == 0.0
-
-    # Deploy rows missing unit/pos/dir are preserved with explicit warnings
-    assert doc.actions[2].kind == "deploy"
-    assert doc.actions[2].unit == "桃金娘"
-    assert doc.actions[2].pos is None
-    assert doc.actions[2].dir is None
-    assert any("第 4 行" in w and "坐标" in w and "朝向" in w for w in warnings)
-
-    assert doc.actions[3].kind == "deploy"
-    assert doc.actions[3].unit is None
-    assert doc.actions[3].pos == "D4"
-    assert doc.actions[3].dir == "right"
-    assert any("第 5 行" in w and "单位" in w for w in warnings)
-
-
-def test_import_synthetic_xlsx_multi_actions_and_formula_warning(tmp_path: Path) -> None:
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "作战记录"
-    ws.append(
-        [
-            "帧号1",
-            "帧号2",
-            "操作",
-            "干员",
-            "坐标",
-            "朝向",
-            "简称",
-            "备注",
-            "是否运行",
-            "关卡名",
-            None,
-            "设置",
-        ]
-    )
-    ws.append([0, None, "回费速度", "80%", None, None, None, "降速", "是", "4-10", None, "可出现回费速度", 1, 0.5])
-    ws.append([90, None, "部署", "桃金娘", "D4", "右", "桃", "开局部署", True, None, None, "局内负费", "开"])
-    ws.append([180, 210, "技能", "桃", None, None, None, "公式行", "=IF(A4>100,TRUE,FALSE)", None, None, "默认2倍速", "否"])
-    ws.append([300, None, "撤退", "桃", None, None, None, "撤退", "否", None, None, "1x操作提前量", "120ms"])
-    ws.append([400, None, "暂停", None, None, None, None, "等手操", None, None, None, "2x操作提前量", "0.09s"])
-    ws.append([None, None, "无操作", None, None, None, None, "纯备注行", None, None, None, "时钟模式", "混合"])
-
-    xlsx_path = tmp_path / "synthetic.xlsx"
-    wb.save(xlsx_path)
-    wb.close()
-
-    doc, warnings = import_wwr_xlsx(str(xlsx_path))
-    assert doc.meta.stage_code == "4-10"
-    assert doc.settings.cost_rates == [100.0, 50.0]
-    assert doc.settings.default_2x is False
-    assert doc.settings.clock_mode == "hybrid"
-
-    assert len(doc.actions) == 6
-    assert doc.actions[0].kind == "rate"
-    assert doc.actions[0].rate_mode == "manual"
-    assert doc.actions[0].rate_percent == 80.0
-
-    assert doc.actions[1].kind == "deploy"
-    assert doc.actions[1].unit == "桃金娘"
-    assert doc.actions[1].dir == "right"
-    assert doc.actions[1].pos == "D4"
-
-    assert doc.actions[2].kind == "skill"
-    assert doc.actions[2].unit == "桃金娘"  # resolved from alias 桃
-    assert doc.actions[2].frame == 180
-    assert doc.actions[2].frame_end == 210
-    assert doc.actions[2].enabled is True  # uncached openpyxl formula defaults to True
-
-    assert doc.actions[3].kind == "retreat"
-    assert doc.actions[3].enabled is False
-
-    assert doc.actions[4].kind == "pause"
-    assert doc.actions[5].kind == "noop"
-
-    assert len(warnings) == 1
-    assert "=IF(A4>100,TRUE,FALSE)" in warnings[0]
-    assert "when" in warnings[0]
-
-
-def test_export_report_xlsx(tmp_path: Path) -> None:
-    doc = AxisDocument(
-        meta=AxisMeta(name="测试战报", stage_code="1-7", author="WWR"),
-        actions=[
-            AxisAction(id="a1", frame=30, kind="deploy", unit="桃金娘", pos="D4", dir="right", note="首发"),
-            AxisAction(id="a2", frame=120, frame_end=150, kind="skill", unit="桃金娘", note="技能"),
-            AxisAction(id="a3", frame=200, kind="retreat", unit="桃金娘"),
-            AxisAction(id="a4", frame=300, kind="pause"),
-        ],
-    )
-    results = {
-        "a1": ActionRuntimeResult(action_id="a1", status="ok", actual_frame=31, note="落点正常"),
-        "a2": ActionRuntimeResult(action_id="a2", status="failed", actual_frame=151, note="晚帧"),
-        "a3": ActionRuntimeResult(action_id="a3", status="skipped", actual_frame=None, note="条件未满足"),
-    }
-
-    report_path = tmp_path / "reports" / "run_report.xlsx"
-    saved = export_report_xlsx(doc, results, str(report_path))
-    assert os.path.exists(saved)
-
-    wb = load_workbook(saved, data_only=True)
-    try:
-        assert wb.sheetnames == ["作战记录", "运行摘要"]
-
-        ws_rec = wb["作战记录"]
-        rec_rows = list(ws_rec.iter_rows(values_only=True))
-        assert rec_rows[0] == ("序号", "动作ID", "目标帧", "实际帧", "操作", "单位", "坐标", "朝向", "简称", "状态", "备注")
-        assert rec_rows[1][2] == "30"
-        assert rec_rows[1][3] == 31
-        assert rec_rows[1][4] == "部署"
-        assert rec_rows[1][7] == "右"
-        assert rec_rows[1][9] == "成功"
-        assert "首发" in str(rec_rows[1][10]) and "落点正常" in str(rec_rows[1][10])
-        assert rec_rows[2][2] == "120~150"
-        assert rec_rows[2][9] == "失败"
-        assert rec_rows[3][9] == "跳过"
-        assert rec_rows[4][9] == "未执行"
-
-        ws_sum = wb["运行摘要"]
-        summary = {row[0]: row[1] for row in ws_sum.iter_rows(min_row=2, values_only=True)}
-        assert summary["轴名称"] == "测试战报"
-        assert summary["关卡代号"] == "1-7"
-        assert summary["总动作数"] == 4
-        assert summary["成功"] == 1
-        assert summary["失败"] == 1
-        assert summary["跳过"] == 1
-        assert summary["未执行"] == 1
-    finally:
-        wb.close()
-
-
-def test_xlsx_adapter_forbids_win32com() -> None:
-    src = Path(app_root(), "wwr", "io", "xlsx_adapter.py").read_text(encoding="utf-8")
-    assert "import win32com" not in src
-    assert "from win32com" not in src
 
 
 # ---------------------------------------------------------------------------

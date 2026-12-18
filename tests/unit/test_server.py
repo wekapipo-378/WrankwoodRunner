@@ -52,7 +52,6 @@ class FakeRuntime:
         self.offset_applied: int = 0
         self.preview_jpeg: bytes | None = b"\xff\xd8\xff\xe0FAKEJPEG\xff\xd9"
         self.custom_bindings: list[str] = []
-        self.imported_xlsx_paths: list[str] = []
         self.resource_update_calls: list[dict[str, Any]] = []
         self.maps: dict[str, dict[str, Any]] = {
             "1-7": {
@@ -187,24 +186,6 @@ class FakeRuntime:
         doc = parse_axis_json(raw)
         self.axis = doc
         return doc, self.get_map_payload(doc.meta.stage_code)
-
-    def import_xlsx_file(
-        self, path: str
-    ) -> tuple[AxisDocument, list[str], dict[str, Any] | None]:
-        if not os.path.isfile(path):
-            raise FileNotFoundError(path)
-        self.imported_xlsx_paths.append(path)
-        doc = AxisDocument(
-            meta=AxisMeta(name="老模板导入轴", stage_code="1-7"),
-            actions=[AxisAction(id="act_x1", frame=60, kind="pause")],
-        )
-        self.axis = doc
-        return doc, ["已自动忽略旧公式列"], self.get_map_payload("1-7")
-
-    def export_report(self, path: str | None = None) -> str:
-        out = path or str(self.tmp_path / "report.xlsx")
-        Path(out).write_bytes(b"REPORT")
-        return out
 
     def get_map_payload(self, stage_code: str) -> dict[str, Any] | None:
         return self.maps.get(stage_code)
@@ -463,49 +444,6 @@ def test_import_json_valid_and_422_chinese_issues(tmp_path: Path) -> None:
         r = client.post("/api/axes/import-json", json={"raw": good_doc})
         assert r.status_code == 200
         assert r.json()["axis"]["actions"][0]["dir"] == "right"
-
-
-def test_import_xlsx_json_and_multipart_upload_cleanup(tmp_path: Path) -> None:
-    rt = FakeRuntime(tmp_path)
-    app = create_app(runtime=rt, static_dir=str(tmp_path / "no_dist"))
-
-    xlsx_path = tmp_path / "legacy.xlsx"
-    xlsx_path.write_bytes(b"PK\x03\x04FAKE_XLSX_CONTENT")
-
-    with TestClient(app) as client:
-        # 1. JSON path mode
-        r = client.post("/api/axes/import-xlsx", json={"path": str(xlsx_path)})
-        assert r.status_code == 200
-        assert r.json()["axis"]["meta"]["name"] == "老模板导入轴"
-        assert r.json()["warnings"] == ["已自动忽略旧公式列"]
-
-        # 2. multipart/form-data upload mode (without python-multipart dependency)
-        upload_dir = Path(app_root()) / "out" / "uploads"
-        before_files = set(upload_dir.glob("*")) if upload_dir.exists() else set()
-
-        r = client.post(
-            "/api/axes/import-xlsx",
-            files={
-                "file": (
-                    "legacy_template.xlsx",
-                    b"PK\x03\x04UPLOADED_XLSX",
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
-            },
-        )
-        assert r.status_code == 200
-        assert r.json()["axis"]["meta"]["name"] == "老模板导入轴"
-        assert len(rt.imported_xlsx_paths) == 2
-        uploaded_tmp = Path(rt.imported_xlsx_paths[-1])
-        assert uploaded_tmp.parent == upload_dir
-        assert not uploaded_tmp.exists(), "Temporary uploaded xlsx must be cleaned up"
-        after_files = set(upload_dir.glob("*")) if upload_dir.exists() else set()
-        assert after_files == before_files
-
-        # Export report
-        r = client.post("/api/axes/export-report", json={})
-        assert r.status_code == 200
-        assert Path(r.json()["path"]).is_file()
 
 
 def test_run_controls_calibrate_cards_map_resources_selftest(tmp_path: Path) -> None:

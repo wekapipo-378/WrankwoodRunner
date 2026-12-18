@@ -42,7 +42,6 @@ ICON = PKG / "logo.ico"  # exe 图标
 WEB_DIR = ROOT / "web"
 WEB_DIST = WEB_DIR / "dist"
 README = "使用说明.txt"
-TEMPLATE = ROOT / "axes" / "WWR_标准模板.xlsx"
 
 HIDDEN_IMPORTS: tuple[str, ...] = (
     "fastapi",
@@ -163,11 +162,6 @@ def assemble(out: Path, with_resources: bool, app: Path) -> None:
 
     axes = app / "axes"
     axes.mkdir(exist_ok=True)
-    if TEMPLATE.exists():
-        try:
-            shutil.copy2(TEMPLATE, axes / TEMPLATE.name)
-        except OSError as exc:
-            log(f"  [跳过] 模板没拷进去（文件被占用）：{exc}")
 
     if with_resources:
         from wwr.resources import manager, pack

@@ -58,13 +58,6 @@ def test_real_runtime_full_http_and_ws_flow(tmp_path):
         assert r_save.status_code == 200
         assert os.path.isfile(r_save.json()["path"])
 
-        r_rep = client.post(
-            "/api/axes/export-report",
-            json={"path": str(tmp_path / "report.xlsx")},
-        )
-        assert r_rep.status_code == 200
-        assert os.path.isfile(r_rep.json()["path"])
-
         # 4. AI prompt & JSON import (valid + invalid 422)
         prompt = client.get("/api/axes/ai-prompt").json()["prompt"]
         assert "schema_version" in prompt
@@ -73,14 +66,7 @@ def test_real_runtime_full_http_and_ws_flow(tmp_path):
         assert r_bad.status_code == 422
         assert r_bad.json()["detail"]["issues"]
 
-        # 5. Import real shipped WWR standard template .xlsx
-        tpl_path = os.path.join(app_root(), "wwr", "templates", "WWR_标准模板.xlsx")
-        assert os.path.isfile(tpl_path)
-        r_xlsx = client.post("/api/axes/import-xlsx", json={"path": tpl_path})
-        assert r_xlsx.status_code == 200
-        assert r_xlsx.json()["axis"]["schema_version"] == 1
-
-        # 6. WebSocket receives live state & published event
+        # 5. WebSocket receives live state & published event
         with client.websocket_connect("/ws") as ws:
             msg = ws.receive_json()
             assert msg["type"] in ("state", "event")

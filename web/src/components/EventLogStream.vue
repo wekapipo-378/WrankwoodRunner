@@ -378,15 +378,6 @@ function formatEvent(ev: RuntimeEventItem): FormattedLog {
         text: `已解除临时头像绑定：${String(d.unit ?? '')}`,
       }
 
-    case 'report_exported': {
-      const file = baseFilename(typeof d.path === 'string' ? d.path : '') || '战报.xlsx'
-      return {
-        tag: '[战报]',
-        tagCls: 'text-[#2e8f7e]',
-        text: `已导出运行战报：${file}`,
-      }
-    }
-
     case 'resources_updated':
       return {
         tag: '[资源]',
