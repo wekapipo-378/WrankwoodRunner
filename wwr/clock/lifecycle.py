@@ -2,8 +2,9 @@
 
 Preserves Regression Invariant #3:
 - Confirm real `in_battle` before tracking leave-battle duration.
-- Transient HUD loss (< 3.0s) triggers `should_resync=True` (frame preserved).
-- Extended HUD loss (>= 3.0s) followed by re-entry triggers `should_arm_zero=True`.
+- HUD loss (< 3.0s) triggers `should_resync=True` (frame preserved).
+- Extended HUD loss (>= 3.0s) triggers `should_arm_zero=True` (frame resets to 0
+  once the leave duration crosses the threshold, still out of battle).
 - Sustained `bar_width == 0` for >= 2.0s while actively running in battle raises
   `zero_width_warn=True`.
 """
@@ -57,6 +58,7 @@ class BattleLifecycleTracker:
         self._lost_since: float | None = None
         self._out_of_battle_since: float = 0.0
         self._zero_width_since: float | None = None
+        self._zeroed_out: bool = False
 
     @property
     def in_battle(self) -> bool:
@@ -79,6 +81,7 @@ class BattleLifecycleTracker:
         self._lost_since = None
         self._out_of_battle_since = 0.0
         self._zero_width_since = None
+        self._zeroed_out = False
 
     def update(
         self,
@@ -87,18 +90,11 @@ class BattleLifecycleTracker:
         bar_has_detail: bool,
         bar_width: int | None,
         now_s: float,
-        *,
-        armed: bool = True,
     ) -> LifecycleUpdate:
         """Advance lifecycle state for a single tick at timestamp ``now_s``."""
         now = float(now_s)
-        start_screen = bool(hud.start_screen)
-        hud_visible = bool(
-            not start_screen
-            and (hud.pause_drawn or hud.bullet or hud.running is not None)
-        )
-        eff_bar_visible = bool(bar_visible and not start_screen)
-        stage_bar_visible = bool(eff_bar_visible and bar_has_detail)
+        hud_visible = bool(hud.pause_drawn or hud.bullet or hud.running is not None)
+        stage_bar_visible = bool(bar_visible and bar_has_detail)
 
         should_arm_zero = False
         should_resync = False
@@ -106,45 +102,34 @@ class BattleLifecycleTracker:
 
         if self.require_hud:
             if hud_visible:
-                if self._ever_in_battle:
-                    gap: float | None = None
-                    if self._out_of_battle:
-                        gap = max(0.0, now - self._out_of_battle_since)
-                    elif self._lost_since is not None:
-                        elapsed_lost = max(0.0, now - self._lost_since)
-                        if elapsed_lost >= _OUT_OF_BATTLE_MIN_S:
-                            gap = elapsed_lost
-                    if gap is not None:
-                        if gap >= self.reset_after_out_of_battle_s:
-                            should_arm_zero = True
-                        else:
-                            should_resync = True
+                if self._ever_in_battle and self._out_of_battle:
+                    gap = max(0.0, now - self._out_of_battle_since)
+                    if gap >= self.reset_after_out_of_battle_s:
+                        should_arm_zero = True
+                    else:
+                        should_resync = True
                 self._out_of_battle_frames = 0
                 self._out_of_battle = False
                 self._lost_since = None
                 self._out_of_battle_since = 0.0
+                self._zeroed_out = False
                 self._ever_in_battle = True
                 in_battle = True
             else:
-                self._out_of_battle_frames += 1
                 if self._ever_in_battle:
                     if self._lost_since is None:
                         self._lost_since = now
-                    lost_elapsed = max(0.0, now - self._lost_since)
-                    in_battle = bool(
-                        armed
-                        and stage_bar_visible
-                        and self._out_of_battle_frames < self.out_of_battle_frames
-                        and lost_elapsed < _OUT_OF_BATTLE_MIN_S
-                    )
+                    in_battle = False
+                    if not self._out_of_battle:
+                        self._out_of_battle_since = self._lost_since
+                        self._out_of_battle = True
+                    out_of_battle_s = max(0.0, now - self._out_of_battle_since)
                     if (
-                        self._out_of_battle_frames >= self.out_of_battle_frames
-                        or lost_elapsed >= _OUT_OF_BATTLE_MIN_S
+                        not self._zeroed_out
+                        and out_of_battle_s >= self.reset_after_out_of_battle_s
                     ):
-                        if not self._out_of_battle:
-                            self._out_of_battle_since = self._lost_since
-                            self._out_of_battle = True
-                        out_of_battle_s = max(0.0, now - self._out_of_battle_since)
+                        should_arm_zero = True
+                        self._zeroed_out = True
                 else:
                     in_battle = False
         else:
@@ -167,6 +152,7 @@ class BattleLifecycleTracker:
                 self._out_of_battle = False
                 self._lost_since = None
                 self._out_of_battle_since = 0.0
+                self._zeroed_out = False
                 self._ever_in_battle = True
                 in_battle = True
             else:
@@ -184,6 +170,12 @@ class BattleLifecycleTracker:
                             self._out_of_battle_since = self._lost_since
                             self._out_of_battle = True
                         out_of_battle_s = max(0.0, now - self._out_of_battle_since)
+                        if (
+                            not self._zeroed_out
+                            and out_of_battle_s >= self.reset_after_out_of_battle_s
+                        ):
+                            should_arm_zero = True
+                            self._zeroed_out = True
 
         self._in_battle = in_battle
 

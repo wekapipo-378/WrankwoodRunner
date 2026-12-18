@@ -26,7 +26,6 @@ logger = logging.getLogger("wwr.engine.clock_pump")
 
 PREVIEW_RATES: list[float] = [50.0, 100.0, 110.0]
 WINDOW_POLL_INTERVAL_S: float = 1.5
-STAGE_POLL_INTERVAL_S: float = 0.5
 OCR_POLL_INTERVAL_S: float = 0.4  # 暂停（面板打开）时：0.4 秒看一次
 # 跑图时面板根本没打开，识字读不到东西，却和采帧抢 CPU：实机对比（同一台机、同一条轴）
 # WinRT 18:34 采帧 16.7ms / RapidOCR 18:31 采帧 33.4ms，降到 1.2 秒一次也没救。
@@ -117,12 +116,12 @@ class ClockPump:
         # 从编队进新局后，用开局抢暂停同一套判据等开局帧 S（不按键）
         self._start_watch: EntryPause | None = None
         self._battle_start_state: BattleStartState = "none"
+        # 手动打（不跑轴）挂的开局帧观察：超时没等到 S 就退回从暂停键出现那一刻数
+        self._manual_watch: bool = False
 
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
-        self._start_screen: bool = False
-        self._last_stage_poll_mono: float = 0.0
         self._last_ocr_poll_mono: float = 0.0
         self._last_ocr_seq: int = 0
         self._last_window_poll_mono: float = 0.0
@@ -389,6 +388,7 @@ class ClockPump:
             self._clock.arm(0)
             self._start_watch = EntryPause(trigger="speed")
             self._battle_start_state = "waiting"
+            self._manual_watch = False
             snap = self._clock.snapshot()
         self._state_store.update_tick(self._state_store.hud(), snap)
         return int(prev.frame)
@@ -398,6 +398,7 @@ class ClockPump:
         with self._clock_lock:
             self._start_watch = None
             self._battle_start_state = "none"
+            self._manual_watch = False
 
     def _watch_battle_start(self, tick: RoiTick, hud: HudSnapshot) -> str | None:
         """等开局帧（调用方持有 ``_clock_lock``）。看到 / 超时的那一帧返回事件名。"""
@@ -526,24 +527,8 @@ class ClockPump:
         pkt = bus.latest() if bus is not None else None
         now = time.monotonic()
 
-        with self._clock_lock:
-            cur_in_battle = self._clock.snapshot().in_battle
-        if (
-            not cur_in_battle
-            and pkt is not None
-            and pkt.bgr is not None
-            and (now - self._last_stage_poll_mono) >= STAGE_POLL_INTERVAL_S
-        ):
-            self._last_stage_poll_mono = now
-            try:
-                self._start_screen = self._stage_detector.is_start_screen(pkt.bgr)
-            except Exception:
-                self._start_screen = False
-        elif cur_in_battle:
-            self._start_screen = False
-
         self._last_speed_white = bool(tick.speed_white)
-        hud = self._hud_detector.detect_tick(tick, start_screen=self._start_screen)
+        hud = self._hud_detector.detect_tick(tick)
         entry_pause = self._entry_pause
         if entry_pause is not None and not entry_pause.done:
             ev = entry_pause.on_tick(tick, hud)
@@ -559,6 +544,12 @@ class ClockPump:
         swapped: FrameClock | None = None
         with self._clock_lock:
             start_event = self._watch_battle_start(tick, hud)
+            if start_event == "battle_start_missed" and self._manual_watch:
+                # 手动打没等到开局帧：退回从暂停键出现那一刻数（帧号仍是 0，零点差 ~50 帧）
+                self._battle_start_state = "none"
+                self._manual_watch = False
+            elif start_event == "battle_start" and self._manual_watch:
+                self._manual_watch = False
             raw = self._clock.on_tick(tick, hud)
             if self._pending_clock is not None:
                 swapped = self._try_handoff_locked(tick, hud, raw)
@@ -566,6 +557,16 @@ class ClockPump:
                     raw = swapped.snapshot()
                 else:
                     raw = replace(raw, warn=raw.warn or HANDOFF_WAIT_WARN)
+            if (
+                self._battle_start_state != "waiting"
+                and self._start_watch is None
+                and not raw.in_battle
+                and raw.out_of_battle_s >= RESET_AFTER_OUT_OF_BATTLE_S
+            ):
+                # 手动打：离开战斗满 3 秒，准备认下一把的开局帧 S
+                self._start_watch = EntryPause(trigger="speed")
+                self._battle_start_state = "waiting"
+                self._manual_watch = True
             clk = with_frame_offset(raw, self._frame_offset)
             if self._battle_start_state in ("waiting", "missed"):
                 # 淡入期游戏还没跑，费用条位置读到的都是干扰：一律算第 0 帧

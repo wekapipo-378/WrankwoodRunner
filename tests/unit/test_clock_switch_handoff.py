@@ -37,6 +37,24 @@ class _Stage:
         return False
 
 
+class _CtrlHud:
+    """能手动控制 running / pause_drawn 的 HUD 模拟，用来测手动打的进出战斗。"""
+
+    def __init__(self) -> None:
+        self.running: bool | None = True
+        self.pause_drawn: bool = True
+        self.speed_drawn: bool = True
+
+    def detect_tick(self, tick: RoiTick, start_screen: bool = False) -> HudSnapshot:
+        return make_hud(
+            tick.seq,
+            tick.timespan_s,
+            running=self.running,
+            pause_drawn=self.pause_drawn,
+            speed_drawn=self.speed_drawn,
+        )
+
+
 class _Ocr:
     def submit(self, *_a: Any, **_kw: Any) -> None:
         pass
@@ -123,3 +141,50 @@ def test_handoff_calls_swap_callback_with_new_clock() -> None:
     _feed(pump, 300, 301)
     assert got == [pump.clock]
     assert pump.clock.snapshot().source == "logic_icon"
+
+
+def test_manual_watch_arms_after_3s_out_and_catches_start() -> None:
+    """手动打：离开战斗满 3 秒挂上开局帧观察，看到 S 才从第 0 帧起数。"""
+    hud = _CtrlHud()
+    pump = ClockPump(
+        state_store=BattleStateStore(),
+        event_bus=EventBus(),
+        hud_detector=hud,  # type: ignore[arg-type]
+        stage_detector=_Stage(),  # type: ignore[arg-type]
+        ocr_service=_Ocr(),  # type: ignore[arg-type]
+        auto_discover_window=False,
+    )
+    pump.switch_clock("cost_bar", arm_frame=0)
+
+    # 1) 进战斗，走 60 帧
+    states = simulate_fp24_frames([(120, 100.0, False)])
+    for i in range(60):
+        w, cap, _neg = states[i]
+        pump._process_tick(
+            make_tick(i + 1, i / 30.0, bar_strip=make_bar_strip(w, cap_bright=cap), sign_roi=SIGN)
+        )
+    assert pump.clock_snapshot().in_battle
+    assert pump.battle_start_state == "none"
+
+    # 2) 离开战斗 3.1 秒（HUD 没了）：满 3 秒挂观察、帧号归零
+    hud.running, hud.pause_drawn, hud.speed_drawn = None, False, False
+    for i in range(1, 187):
+        t = 2.0 + i / 60.0
+        pump._process_tick(make_tick(60 + i, t, bar_strip=make_bar_strip(0, occluded=True)))
+    assert pump.battle_start_state == "waiting"
+    assert pump._start_watch is not None
+    assert pump.clock_snapshot().frame == 0
+
+    # 3) 回战斗：淡入期费用条还看不到（occluded），A 闸门要 2 帧 running（倍速键还是暗的），再跳白 = S
+    hud.running, hud.pause_drawn, hud.speed_drawn = True, True, True
+    base = 60 + 187
+    occluded = make_bar_strip(0, occluded=True)
+    for j in range(2):
+        pump._process_tick(
+            make_tick(base + j, 5.2 + j / 60.0, speed_peak=100, bar_strip=occluded)
+        )
+    pump._process_tick(
+        make_tick(base + 2, 5.2 + 2 / 60.0, speed_peak=250, bar_strip=occluded)
+    )
+    assert pump.battle_start_state == "started"
+    assert pump.clock_snapshot().frame == 0

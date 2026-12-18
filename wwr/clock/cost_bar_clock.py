@@ -1470,7 +1470,6 @@ class CostBarClock:
                 bar_has_detail=has_detail,
                 bar_width=width if bar_visible else None,
                 now_s=ts,
-                armed=self._armed,
             )
 
             if lc.should_arm_zero:

@@ -125,7 +125,7 @@ def test_hybrid_stays_on_logic_through_bullet_time_then_continues():
 
 
 def test_hybrid_leaving_battle_while_full_keeps_frame():
-    """费用满着打完：离开战斗时帧号不能跳回费用停住的那一帧（实机 4389 → 2730）。"""
+    """费用满着打完：离开战斗前 3 秒帧号不能往回跳（实机 4389 → 2730），满 3 秒才归零。"""
     clock = HybridClock(rate_percent=100.0, require_hud=True)
     seq, t = _run_until_full(clock)
     for _ in range(300):
@@ -133,15 +133,21 @@ def test_hybrid_leaving_battle_while_full_keeps_frame():
         last = _tick(clock, seq, t, make_max_strip())
     assert last.frame > 350
     left = False
-    for _ in range(150):  # HUD 消失
+    reset_at = None
+    for i in range(150):  # HUD 消失（共 5 秒）
         seq, t = seq + 1, t + 1 / 30
         snap = clock.on_tick(
             make_tick(seq, t, bar_strip=make_bar_strip(0, occluded=True)),
             make_hud(seq, t, running=None, pause_drawn=False, speed_drawn=False),
         )
         left = left or not snap.in_battle
-        assert snap.frame >= last.frame, (snap.frame, snap.in_battle)
+        if reset_at is None and snap.frame == 0:
+            reset_at = i
+        if reset_at is None:
+            assert snap.frame >= last.frame, (snap.frame, snap.in_battle, i)
     assert left
+    assert reset_at is not None, "离开战斗满 3 秒后帧号应归零"
+    assert 85 <= reset_at <= 95, f"应约 3 秒归零，实际在第 {reset_at} tick"
 
 
 def test_hybrid_keeps_count_when_reanchor_is_ambiguous():

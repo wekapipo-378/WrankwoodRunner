@@ -391,6 +391,40 @@ def test_logic_icon_clock_split_pause_transitions_and_regression():
 # ---------------------------------------------------------------------------
 
 
+def test_lifecycle_tracker_arms_zero_while_out_of_battle():
+    """离开战斗满 3 秒那一刻（还在战斗外）就归零，且只归一次。"""
+    lc = BattleLifecycleTracker(require_hud=True)
+
+    # 先进战斗
+    u = lc.update(
+        make_hud(50, 10.0, running=True, pause_drawn=True),
+        bar_visible=True,
+        bar_has_detail=True,
+        bar_width=12,
+        now_s=10.0,
+    )
+    assert u.in_battle is True
+
+    # 离开战斗，喂 3.1 秒的“HUD 没了”的 tick，数 should_arm_zero 出现几次
+    armed_zero_count = 0
+    seq = 50
+    for k in range(1, 187):  # 186 ticks @ 60fps ≈ 3.1s
+        seq += 1
+        t = 10.0 + k / 60.0
+        u = lc.update(
+            make_hud(seq, t, running=None, pause_drawn=False, speed_drawn=False),
+            bar_visible=False,
+            bar_has_detail=False,
+            bar_width=0,
+            now_s=t,
+        )
+        if u.should_arm_zero:
+            armed_zero_count += 1
+
+    assert u.in_battle is False
+    assert armed_zero_count == 1
+
+
 def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
     lc = BattleLifecycleTracker(require_hud=True)
 
@@ -403,7 +437,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
             bar_has_detail=False,
             bar_width=None,
             now_s=t,
-            armed=False,
         )
         assert u.in_battle is False
         assert u.out_of_battle_s == 0.0
@@ -418,7 +451,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
         bar_has_detail=True,
         bar_width=12,
         now_s=t,
-        armed=True,
     )
     assert u.in_battle is True
     assert u.out_of_battle_s == 0.0
@@ -436,7 +468,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
             bar_has_detail=False,
             bar_width=0,
             now_s=t,
-            armed=True,
         )
     assert u.in_battle is False
     assert 0.5 <= u.out_of_battle_s < 3.0
@@ -449,7 +480,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
         bar_has_detail=True,
         bar_width=18,
         now_s=t,
-        armed=True,
     )
     assert u.in_battle is True
     assert u.should_resync is True
@@ -466,7 +496,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
             bar_has_detail=False,
             bar_width=0,
             now_s=t,
-            armed=True,
         )
     assert u.in_battle is False
     assert u.out_of_battle_s >= 3.0
@@ -479,7 +508,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
         bar_has_detail=True,
         bar_width=5,
         now_s=t,
-        armed=True,
     )
     assert u.in_battle is True
     assert u.should_arm_zero is True
@@ -496,7 +524,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
             bar_has_detail=True,
             bar_width=0,
             now_s=t,
-            armed=True,
         )
         if k * 0.1 < 2.0 - 1e-9:
             assert u.zero_width_warn is False
@@ -511,7 +538,6 @@ def test_lifecycle_tracker_transient_loss_reset_and_zero_width_warn():
         bar_has_detail=True,
         bar_width=0,
         now_s=25.0,
-        armed=True,
     )
     assert u.zero_width_warn is False
 

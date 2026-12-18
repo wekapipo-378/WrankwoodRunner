@@ -177,7 +177,7 @@ class EntryPause:
             return None
 
         t = tick.timespan_s if tick.timespan_s > 0.0 else tick.mono_s
-        running = None if hud.start_screen else hud.running
+        running = hud.running
 
         if self.state == "IDLE":
             # Require UNKNOWN -> RUNNING transition so resuming from PAUSED mid-battle

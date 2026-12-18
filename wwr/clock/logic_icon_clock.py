@@ -60,7 +60,7 @@ def logic_period_s(speed_m: float, bullet: bool = False) -> float:
 
 
 def _icon_state_from_hud(hud: HudSnapshot) -> IconState:
-    if hud.start_screen or hud.running is None:
+    if hud.running is None:
         return IconState.UNKNOWN
     return IconState.RUNNING if hud.running else IconState.PAUSED
 
@@ -439,7 +439,6 @@ class LogicIconClock:
                 bar_has_detail=has_detail,
                 bar_width=width if bar_visible else None,
                 now_s=ts,
-                armed=self._armed,
             )
 
             if lc.should_arm_zero:
