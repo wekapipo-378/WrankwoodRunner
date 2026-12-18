@@ -541,6 +541,14 @@ class CostBarClock:
             if self._speed > 0:
                 self._need_anchor = False
 
+    def handoff_ready(self) -> bool:
+        """切记帧方式时能不能把帧号交出去。
+
+        鼠标压条 / 条看不清、正在等接回时不能：帧号停着，接回才把这段补上，这时交出去就丢了。
+        """
+        with self._cond:
+            return not self._lost
+
     def resync(self) -> None:
         with self._cond:
             self._need_anchor = True

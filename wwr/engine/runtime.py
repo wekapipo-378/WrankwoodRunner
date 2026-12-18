@@ -125,6 +125,7 @@ class WwrRuntime(
             capture_bus=capture_bus,
             auto_discover_window=auto_discover_window,
         )
+        self._clock_pump.set_clock_swap_callback(self._on_clock_swapped)
 
         self._enable_hotkeys = bool(enable_hotkeys)
         self._auto_update_resources = bool(auto_update_resources)
@@ -287,21 +288,25 @@ class WwrRuntime(
     ) -> None:
         """校准；``mode`` 也可以轴运行中切（用户 2026-12-05 定）。
 
-        切模式会建新时钟对象，所以切完要把新对象交给调度器（``rebind_clock``），
-        否则调度器手里那份旧对象没人喂数据，帧号会冻住。帧号按当前值继承，不归零。
+        切模式不立刻换：旧钟接着记，等一张能交接的图才换成新钟（``ClockPump.switch_clock``），
+        换好后 ``_on_clock_swapped`` 把新对象交给调度器。帧号按当前值继承，不归零。
         """
         self._clock_pump.calibrate(frame=frame, offset=offset, mode=mode, doc=self._doc)
         with self._lock:
             scheduler, running = self._scheduler, self.is_running
         if running and scheduler is not None:
-            if mode is not None:
-                logger.info(
-                    "轴运行中切换时钟模式：%s，继承当前帧号 %d",
-                    mode,
-                    self._clock_pump.clock_snapshot().frame,
-                )
-                scheduler.rebind_clock(self._clock_pump.clock)
             scheduler.refresh_rate_events()
+
+    def _on_clock_swapped(self, clock: Any) -> None:
+        """切记帧方式交接完成（采帧线程）：轴在跑就把新钟交给调度器。
+
+        不交的话调度器手里那份旧钟没人喂数据，帧号会冻住。
+        """
+        with self._lock:
+            scheduler, running = self._scheduler, self.is_running
+        if running and scheduler is not None:
+            logger.info("轴运行中切换时钟模式：交接完成，帧号 %d", int(clock.snapshot().frame))
+            scheduler.rebind_clock(clock)
 
     def _ensure_touch(self) -> Any:
         """返回过闸门的触控设备。"""

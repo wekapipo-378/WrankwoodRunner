@@ -40,6 +40,8 @@ VALID_CLOCK_MODES: tuple[ClockMode, ...] = ("cost_bar", "logic_icon", "hybrid")
 # none=没在等（战斗中启动/手填起始帧）；waiting=等开局帧；started=已看到；missed=超时没看到
 BattleStartState = Literal["none", "waiting", "started", "missed"]
 
+HANDOFF_WAIT_WARN = "切换记帧方式：等费用条看清再交接，帧号先按原来的方式记"
+
 
 def with_frame_offset(snap: ClockSnapshot, offset: int) -> ClockSnapshot:
     """Return a copy of ``snap`` shifted by ``offset`` frames (clamped at 0)."""
@@ -106,6 +108,9 @@ class ClockPump:
             "cost_bar", rate_percent=100.0, rate_candidates=list(PREVIEW_RATES), require_hud=True
         )
         self._clock.arm(0)
+        # 中途切记帧方式：新钟先放这里，旧钟接着记，等一张能交接的图再换（见 switch_clock）
+        self._pending_clock: FrameClock | None = None
+        self._on_clock_swap: Callable[[FrameClock], None] | None = None
         self._frame_offset: int = 0
         self._entry_pause: EntryPause | None = None
         self._last_speed_white: bool = False
@@ -171,7 +176,10 @@ class ClockPump:
 
     def clock_snapshot(self) -> ClockSnapshot:
         with self._clock_lock:
-            return with_frame_offset(self._clock.snapshot(), self._frame_offset)
+            snap = self._clock.snapshot()
+            if self._pending_clock is not None:
+                snap = replace(snap, warn=snap.warn or HANDOFF_WAIT_WARN)
+            return with_frame_offset(snap, self._frame_offset)
 
     def advance_blind(self, frames: int = 1) -> int:
         """Advance the active clock blindly by ``frames`` and immediately sync ``state_store``."""
@@ -231,6 +239,11 @@ class ClockPump:
         with self._lock:
             self._on_clock_tick = cb
 
+    def set_clock_swap_callback(self, cb: Callable[[FrameClock], None] | None) -> None:
+        """中途切记帧方式交接完成时回调（在采帧线程里、不持锁），参数是接班的新钟。"""
+        with self._lock:
+            self._on_clock_swap = cb
+
     def set_strip_callback(self, cb: Callable[[RoiTick, ClockSnapshot], None] | None) -> None:
         """每张画面的原始 ROI 和记帧结果（存费用条原图用）。"""
         with self._lock:
@@ -280,7 +293,18 @@ class ClockPump:
         preserve_frame: bool = True,
         arm_frame: int | None = None,
         reset_offset: bool = False,
+        handoff: bool = False,
     ) -> ClockSnapshot:
+        """换记帧方式（每次都建新钟）。
+
+        ``handoff=True``（手动切换、改轴设置，且接着当前帧号数）：不立刻换。旧钟接着记，
+        等到一张旧钟不在"跟丢等接回"、新钟也能在这张图上对准的图，旧钟先给出这张图的帧号，
+        新钟就在同一张图上从这个帧号起数，再接班（``_try_handoff_locked``）。否则：
+        - 在走时切：新钟从旧钟上一张图的帧号起，却在下一张图上才对准，少 1 帧；
+        - 切到费用条时条被鼠标压着：新钟看清前不计时间，看清后只认得出这一圈走到哪，
+          整圈（1 倍速 1 秒 30 帧）全丢（2026-12-17 实测少 61 帧）；
+        - 费用条被压着帧号停住时切走：停住那段被扔掉。
+        """
         if mode not in VALID_CLOCK_MODES:
             raise ValueError(f"不支持的时钟模式：{mode!r}")
 
@@ -307,20 +331,52 @@ class ClockPump:
                 rate_candidates=candidates,
                 require_hud=True,
             )
-            new_clock.arm(target_raw)
-            # 切时钟时把时间锚带过去：否则按键记帧（逻辑图标钟）arm 后第一张只定锚
-            # 不走帧，白丢 1 帧。只在中途切（preserve 且没显式 arm_frame）时 rebase，
-            # 新开一把指定 start_frame 的照旧从那个时刻重新起锚。
-            if arm_frame is None:
-                rebase = getattr(new_clock, "rebase", None)
-                if rebase is not None:
-                    rebase(prev_snap.sample_ts)
-            self._clock = new_clock
-            self._clock_mode = mode
-            adjusted = with_frame_offset(new_clock.snapshot(), self._frame_offset)
+            if handoff and arm_frame is None and preserve_frame:
+                self._pending_clock = new_clock
+                self._clock_mode = mode
+                adjusted = with_frame_offset(
+                    replace(prev_snap, warn=prev_snap.warn or HANDOFF_WAIT_WARN),
+                    self._frame_offset,
+                )
+                logger.info("切换记帧方式：%s，等下一张能交接的图（当前帧号 %d）", mode, prev_raw)
+            else:
+                self._pending_clock = None
+                new_clock.arm(target_raw)
+                # 切时钟时把时间锚带过去：否则按键记帧（逻辑图标钟）arm 后第一张只定锚
+                # 不走帧，白丢 1 帧。只在中途切（preserve 且没显式 arm_frame）时 rebase，
+                # 新开一把指定 start_frame 的照旧从那个时刻重新起锚。
+                if arm_frame is None:
+                    rebase = getattr(new_clock, "rebase", None)
+                    if rebase is not None:
+                        rebase(prev_snap.sample_ts)
+                self._clock = new_clock
+                self._clock_mode = mode
+                adjusted = with_frame_offset(new_clock.snapshot(), self._frame_offset)
 
         self._state_store.update_tick(self._state_store.hud(), adjusted)
         return adjusted
+
+    def _try_handoff_locked(
+        self, tick: RoiTick, hud: HudSnapshot, raw: ClockSnapshot
+    ) -> FrameClock | None:
+        """等着换的新钟能不能在这张图上接班（调用方持有 ``_clock_lock``，旧钟已处理完这张图）。
+
+        旧钟在跟丢等接回（帧号停着、接回才补）时不交；新钟 arm 到旧钟这张图的帧号，
+        再喂同一张图：按键记帧在这张图上定时间锚，费用条记帧在这张图上对准相位，
+        对准了才换，没对准下一张再试。
+        """
+        new_clock = self._pending_clock
+        if new_clock is None:
+            return None
+        ready = getattr(self._clock, "handoff_ready", None)
+        if callable(ready) and not ready():
+            return None
+        new_clock.arm(int(raw.frame))
+        if not new_clock.on_tick(tick, hud).armed:
+            return None
+        self._clock = new_clock
+        self._pending_clock = None
+        return new_clock
 
     def arm_new_battle(self) -> int:
         """从编队界面进新的一把：帧号和校准偏移归零，开始等开局帧，返回归零前的帧号。
@@ -375,7 +431,7 @@ class ClockPump:
                 raise ValueError(f"不支持的时钟模式：{mode!r}")
             if not allow_mode_switch:
                 raise RuntimeError("轴正在运行，请先停止后再切换时钟模式")
-            self.switch_clock(m, doc, preserve_frame=True)  # type: ignore[arg-type]
+            self.switch_clock(m, doc, preserve_frame=True, handoff=True)  # type: ignore[arg-type]
 
         with self._clock_lock:
             raw_snap = self._clock.snapshot()
@@ -500,12 +556,29 @@ class ClockPump:
                     note=ev.note,
                 )
 
+        swapped: FrameClock | None = None
         with self._clock_lock:
             start_event = self._watch_battle_start(tick, hud)
-            clk = with_frame_offset(self._clock.on_tick(tick, hud), self._frame_offset)
+            raw = self._clock.on_tick(tick, hud)
+            if self._pending_clock is not None:
+                swapped = self._try_handoff_locked(tick, hud, raw)
+                if swapped is not None:
+                    raw = swapped.snapshot()
+                else:
+                    raw = replace(raw, warn=raw.warn or HANDOFF_WAIT_WARN)
+            clk = with_frame_offset(raw, self._frame_offset)
             if self._battle_start_state in ("waiting", "missed"):
                 # 淡入期游戏还没跑，费用条位置读到的都是干扰：一律算第 0 帧
                 clk = replace(clk, frame=0, uncertainty=0, phase=None, warn="")
+        if swapped is not None:
+            logger.info("切换记帧方式：交接完成，%s 从帧号 %d 接着数", clk.source, int(clk.frame))
+            with self._lock:
+                swap_cb = self._on_clock_swap
+            if swap_cb is not None:
+                try:
+                    swap_cb(swapped)
+                except Exception:
+                    logger.exception("Clock swap callback failed")
         if start_event is not None:
             sample_ts = tick.timespan_s if tick.timespan_s > 0.0 else tick.mono_s
             logger.info("%s：sample_ts=%.4f", start_event, sample_ts)

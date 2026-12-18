@@ -111,7 +111,9 @@ class AxisFilesMixin:
             scheduler.projector = proj
             scheduler.hot_update_axis(doc)
         elif not running:
-            self._clock_pump.switch_clock(doc.settings.clock_mode, doc, preserve_frame=True)
+            self._clock_pump.switch_clock(
+                doc.settings.clock_mode, doc, preserve_frame=True, handoff=True
+            )
         if problem is not None and not problem.startswith("关卡"):
             logger.info(
                 "自动重开：%s，轴打完就暂停游戏并停下，交给你手动打"

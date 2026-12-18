@@ -2614,8 +2614,13 @@ def test_calibrate_switches_mode_while_running(tmp_path: Path, monkeypatch: pyte
     rt.calibrate_clock(mode="logic_icon")
     assert rt._clock_pump.clock_mode == "logic_icon"
     assert rt._clock_pump.clock_snapshot().frame == 321  # 继承，不归零
-    assert [c[0] for c in calls][-2:] == ["rebind", "refresh"]
-    assert calls[-2][1] is rt._clock_pump.clock
+    assert "rebind" not in [c[0] for c in calls]  # 还没交接：调度器先用旧钟
+    from tests.unit.test_clocks import make_tick
+
+    rt._clock_pump._process_tick(make_tick(1, 1.0))  # 下一张图上交接
+    assert rt._clock_pump.clock_snapshot().frame == 321
+    assert [c[0] for c in calls][-2:] == ["refresh", "rebind"]
+    assert calls[-1][1] is rt._clock_pump.clock
 
 
 def test_speed_action_clicks_speed_button() -> None:
