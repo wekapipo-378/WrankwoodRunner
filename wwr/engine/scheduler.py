@@ -59,6 +59,9 @@ _KIND_TEXT = {
 
 FRAME_ROLLBACK_LIMIT: int = 120
 OUT_OF_BATTLE_STOP_S: float = 3.0
+# 操作提前量：在目标帧前这么久按暂停，留出按下到真停住多走的几帧，再逐帧走到目标帧
+LEAD_MS_1X: int = 100
+LEAD_MS_2X: int = 133
 SELECT_RETRIES: int = 3
 ACTION_SETTLE_S: float = 0.08
 DIRECTION_EXIT_WAIT_S: float = 0.3  # 调完方向等退出子弹时间的上限
@@ -617,9 +620,7 @@ class AxisScheduler:
 
     def _lead_frames(self) -> int:
         speed = self._speed()
-        lead_ms = (
-            self.doc.settings.lead_ms.x2 if speed >= 1.5 else self.doc.settings.lead_ms.x1
-        )
+        lead_ms = LEAD_MS_2X if speed >= 1.5 else LEAD_MS_1X
         lead_s = max(0.0, float(lead_ms) / 1000.0)
         return max(0, int(round(lead_s * 30.0 * speed)))
 

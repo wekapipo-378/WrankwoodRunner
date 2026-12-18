@@ -664,14 +664,6 @@ class ActionPrimitives:
         rx, ry = self.card_detector.to_frame_ratio(ax, ay, frame)
         return self.map_to_screen(rx, ry), card
 
-    def _click_rightmost_deploy_card(self) -> tuple[int, int]:
-        pt, _card = self._rightmost_card_screen()
-        if pt is None:
-            pt = self.ui_bottom_to_screen(*BULLET_OPER_RATIO)
-        self.last_deploy_card_screen = pt
-        self.touch.click(*pt, hold_ms=30)
-        return pt
-
     def _click_exit_bullet_point(self) -> tuple[int, int]:
         pt = self.map_to_screen(*EXIT_BULLET_POINT_RATIO)
         self.touch.click(*pt, hold_ms=30)
@@ -703,7 +695,7 @@ class ActionPrimitives:
         deployed: Sequence[DeployedUnit] | None = None,
         scope_units: Iterable[str] | None = None,
     ) -> bool:
-        """Enter bullet time: fixed rightmost card -> flag rightmost card -> field units -> deselect retry."""
+        """进子弹时间：点右下角固定卡位 -> 选场上干员 -> 取消选中后再点一次固定卡位。"""
         if self.bullet_state() is True:
             return True
 
@@ -732,14 +724,9 @@ class ActionPrimitives:
             self.bullet_entry_card_screen = fixed
             return True
 
-        # 2. Fallback: flag-based rightmost card detection
-        flag_pt = self._click_rightmost_deploy_card()
-        if self._wait_bullet(True, BULLET_CONFIRM):
-            self.bullet_entry_card_screen = flag_pt
-            return True
         self.bullet_entry_card_screen = None
 
-        # 2.5 Late confirmation guard: never click battlefield if card is already held
+        # 2. Late confirmation guard: never click battlefield if card is already held
         if self._wait_bullet(True, 0.15):
             self.bullet_entry_card_screen = self.last_deploy_card_screen
             return True

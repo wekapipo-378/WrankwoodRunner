@@ -11,7 +11,6 @@ from .axis import (
     ClockMode,
     Direction,
     EntryPauseConfig,
-    LeadMsConfig,
     RateEvent,
     parse_direction,
 )
@@ -51,7 +50,6 @@ __all__ = [
     "DIR_EN_TO_CN",
     "parse_direction",
     "EntryPauseConfig",
-    "LeadMsConfig",
     "AxisSettings",
     "AxisMeta",
     "AxisAction",

@@ -21,7 +21,6 @@ from wwr.domain.axis import (
     AxisMeta,
     AxisSettings,
     ClockMode,
-    LeadMsConfig,
     parse_direction,
 )
 from wwr.domain.state import ActionRuntimeResult
@@ -146,53 +145,6 @@ def _first_present(mapping: dict[str, Any], *keys: str) -> Any:
     return None
 
 
-def _parse_lead_ms(
-    raw: Any,
-    speed: float,
-    default_ms: int,
-    *,
-    label: str = "",
-    warnings: list[str] | None = None,
-) -> int:
-    s = _text(raw)
-    if s is None:
-        return default_ms
-    low = s.lower().replace(" ", "")
-    tag = f"「{label}」" if label else "操作提前量"
-    try:
-        for unit in ("毫秒", "ms"):
-            if low.endswith(unit):
-                return max(0, int(round(float(low[: -len(unit)]))))
-        for unit in ("秒", "s"):
-            if low.endswith(unit):
-                return max(0, int(round(float(low[: -len(unit)]) * 1000.0)))
-        for unit in ("帧", "f"):
-            if low.endswith(unit):
-                frames = float(low[: -len(unit)])
-                ms = max(0, int(round(frames / (30.0 * speed) * 1000.0)))
-                if warnings is not None:
-                    warnings.append(
-                        f"设置{tag}填写了「{s}」，已按 {speed:g}X 倍速换算为 {ms}ms"
-                    )
-                return ms
-        num = float(low)
-        if num <= 20.0:
-            ms = max(0, int(round(num / (30.0 * speed) * 1000.0)))
-            if warnings is not None:
-                warnings.append(
-                    f"设置{tag}填写了裸数字「{s}」，已按 {speed:g}X 倍速换算为 {ms}ms"
-                )
-            return ms
-        ms = max(0, int(round(num)))
-        if warnings is not None:
-            warnings.append(
-                f"设置{tag}填写了裸数字「{s}」（未标注单位），已按 {ms}ms 导入"
-            )
-        return ms
-    except ValueError:
-        return default_ms
-
-
 def _read_settings(ws: Any) -> dict[str, Any]:
     settings_col = 13
     for cell in ws[1]:
@@ -269,35 +221,18 @@ def import_wwr_xlsx(path: str) -> tuple[AxisDocument, list[str]]:
             "设置中含 0% 回费率，纯费用条时钟无法计帧，请使用暂停键秒表或混合主备时钟"
         )
 
-    neg_raw = _text(raw_settings.get("局内负费"))
-    neg_mode = "auto"
-    if neg_raw:
-        low = neg_raw.lower()
-        if low in _TRUE_TOKENS:
-            neg_mode = "on"
-        elif low in _FALSE_TOKENS:
-            neg_mode = "off"
-
     clock_raw = _text(raw_settings.get("时钟模式"))
     clock_mode: ClockMode = _CLOCK_MODE_MAP.get(clock_raw.lower(), "cost_bar") if clock_raw else "cost_bar"
 
-    lead_1x = _first_present(raw_settings, "1x操作提前量", "1X操作提前量", "提前量")
-    lead_2x = _first_present(raw_settings, "2x操作提前量", "2X操作提前量", "提前量")
-
     settings = AxisSettings(
         cost_rates=cost_rates,
-        negative_cost=neg_mode,  # type: ignore[arg-type]
         clock_mode=clock_mode,
         default_2x=_parse_bool(raw_settings.get("默认2倍速"), False)[0],
         start_pause=_parse_bool(raw_settings.get("开始前暂停"), False)[0],
         end_pause=_parse_bool(raw_settings.get("结束后暂停"), True)[0],
         pause_on_mark=_parse_bool(raw_settings.get("打轴时暂停"), True)[0],
         blind_step=_parse_bool(raw_settings.get("低回费盲步进"), False)[0],
-        deploy_area_first=_parse_bool(raw_settings.get("默认选中部署区"), True)[0],
-        lead_ms=LeadMsConfig(
-            x1=_parse_lead_ms(lead_1x, 1.0, 133, label="1x操作提前量", warnings=warnings),
-            x2=_parse_lead_ms(lead_2x, 2.0, 83, label="2x操作提前量", warnings=warnings),
-        ),
+        deploy_area_first=_parse_bool(raw_settings.get("默认选中部署区"), False)[0],
     )
 
     alias_map: dict[str, str] = {}

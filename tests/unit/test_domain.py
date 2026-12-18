@@ -24,7 +24,6 @@ from wwr.domain import (
     EntryPauseConfig,
     FramePacket,
     HudSnapshot,
-    LeadMsConfig,
     OcrSnapshot,
     RateEvent,
     RoiTick,
@@ -94,34 +93,16 @@ def test_direction_helpers():
     assert parse_direction("diagonal") is None
 
 
-def test_lead_ms_config_aliases_and_names():
-    cfg_default = LeadMsConfig()
-    assert cfg_default.x1 == 133
-    assert cfg_default.x2 == 83
-    assert cfg_default.model_dump(by_alias=True) == {"1x": 133, "2x": 83}
-    assert cfg_default.model_dump() == {"x1": 133, "x2": 83}
-
-    cfg_alias = LeadMsConfig.model_validate({"1x": 120, "2x": 70})
-    assert cfg_alias.x1 == 120
-    assert cfg_alias.x2 == 70
-
-    cfg_name = LeadMsConfig.model_validate({"x1": 110, "x2": 65})
-    assert cfg_name.x1 == 110
-    assert cfg_name.x2 == 65
-
-
 def test_axis_settings_defaults_and_entry_pause():
     s = AxisSettings()
     assert s.cost_rates == [100.0]
-    assert s.negative_cost == "auto"
     assert s.clock_mode == "cost_bar"
     assert s.default_2x is False
     assert s.start_pause is False
     assert s.end_pause is True
     assert s.pause_on_mark is True
     assert s.blind_step is False
-    assert s.deploy_area_first is True
-    assert s.lead_ms == LeadMsConfig(x1=133, x2=83)
+    assert s.deploy_area_first is False
     assert s.entry_pause == EntryPauseConfig(enabled=False, trigger="speed")
 
 
@@ -189,7 +170,6 @@ def test_axis_document_json_roundtrip_and_helpers():
         settings=AxisSettings(
             cost_rates=[100.0, 50.0],
             clock_mode="hybrid",
-            lead_ms=LeadMsConfig.model_validate({"1x": 140, "2x": 80}),
             entry_pause=EntryPauseConfig(enabled=True, trigger="speed"),
         ),
         actions=[
@@ -214,8 +194,6 @@ def test_axis_document_json_roundtrip_and_helpers():
     raw_json = doc.model_dump_json(by_alias=True)
     reloaded = AxisDocument.model_validate_json(raw_json)
     assert reloaded == doc
-    assert reloaded.settings.lead_ms.x1 == 140
-    assert reloaded.settings.lead_ms.x2 == 80
 
 
 def test_rate_event_frozen():

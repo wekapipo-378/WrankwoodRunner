@@ -167,15 +167,13 @@ export function createDefaultAxis(name = '未命名轴', stageCode = ''): AxisDo
     },
     settings: {
       cost_rates: [100.0],
-      negative_cost: 'auto',
       clock_mode: 'cost_bar',
       default_2x: false,
       start_pause: false,
       end_pause: true,
       pause_on_mark: true,
       blind_step: false,
-      deploy_area_first: true,
-      lead_ms: { '1x': 133, '2x': 83 },
+      deploy_area_first: false,
       entry_pause: {
         enabled: false,
         trigger: 'speed',
@@ -186,10 +184,6 @@ export function createDefaultAxis(name = '未命名轴', stageCode = ''): AxisDo
 }
 
 export function normalizeAxisDocument(doc: AxisDocument): AxisDocument {
-  const leadRaw = doc.settings?.lead_ms
-  const x1 = leadRaw?.['1x'] ?? leadRaw?.x1 ?? 133
-  const x2 = leadRaw?.['2x'] ?? leadRaw?.x2 ?? 83
-
   return {
     schema_version: 1,
     meta: {
@@ -202,18 +196,13 @@ export function normalizeAxisDocument(doc: AxisDocument): AxisDocument {
       cost_rates: Array.isArray(doc.settings?.cost_rates) && doc.settings.cost_rates.length > 0
         ? doc.settings.cost_rates.map((n) => Number(n))
         : [100.0],
-      negative_cost: doc.settings?.negative_cost ?? 'auto',
       clock_mode: doc.settings?.clock_mode ?? 'cost_bar',
       default_2x: Boolean(doc.settings?.default_2x),
       start_pause: Boolean(doc.settings?.start_pause),
       end_pause: doc.settings?.end_pause ?? true,
       pause_on_mark: doc.settings?.pause_on_mark ?? true,
       blind_step: Boolean(doc.settings?.blind_step),
-      deploy_area_first: doc.settings?.deploy_area_first ?? true,
-      lead_ms: {
-        '1x': Number(x1),
-        '2x': Number(x2),
-      },
+      deploy_area_first: doc.settings?.deploy_area_first ?? false,
       entry_pause: {
         enabled: Boolean(doc.settings?.entry_pause?.enabled),
         // 只剩 speed 一种触发；旧轴里的 bar / cap / predict 一律当成 speed

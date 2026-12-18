@@ -19,7 +19,6 @@ from wwr.domain.axis import (
     AxisDocument,
     AxisMeta,
     AxisSettings,
-    LeadMsConfig,
 )
 from wwr.domain.events import RuntimeEvent
 from wwr.domain.state import ActionRuntimeResult, ClockSnapshot
@@ -48,10 +47,8 @@ def test_save_and_load_axis_json_atomic_and_unique_ids(tmp_path: Path) -> None:
         meta=AxisMeta(name="1-7测试", stage_code="1-7", author="tester"),
         settings=AxisSettings(
             cost_rates=[100.0, 50.0],
-            negative_cost="auto",
             clock_mode="hybrid",
             default_2x=True,
-            lead_ms=LeadMsConfig(x1=120, x2=75),
         ),
         actions=[
             AxisAction(
@@ -85,13 +82,12 @@ def test_save_and_load_axis_json_atomic_and_unique_ids(tmp_path: Path) -> None:
     raw = out_file.read_text(encoding="utf-8")
     assert "桃金娘" in raw  # ensure_ascii=False
     parsed_raw = json.loads(raw)
-    assert parsed_raw["settings"]["lead_ms"] == {"1x": 120, "2x": 75}
+    assert "lead_ms" not in parsed_raw["settings"]
+    assert "negative_cost" not in parsed_raw["settings"]
     assert parsed_raw["meta"]["updated_at"] != ""
 
     loaded = load_axis_json(str(out_file))
     assert loaded.meta.stage_code == "1-7"
-    assert loaded.settings.lead_ms.x1 == 120
-    assert loaded.settings.lead_ms.x2 == 75
     assert len(loaded.actions) == 2
     assert loaded.actions[0].id != loaded.actions[1].id
     assert loaded.actions[0].dir == "right"
@@ -165,7 +161,7 @@ def test_list_axis_files(tmp_path: Path) -> None:
 
 def test_build_ai_conversion_prompt_contains_valid_example() -> None:
     prompt = build_ai_conversion_prompt()
-    for token in ("schema_version", "deploy", "skill", "retreat", "cost_bar", "hp_cur", "lead_ms"):
+    for token in ("schema_version", "deploy", "skill", "retreat", "cost_bar", "hp_cur"):
         assert token in prompt
 
     match = re.search(r"```json\s*(\{.*?\})\s*```", prompt, flags=re.DOTALL)
@@ -185,9 +181,8 @@ def test_import_real_wwr_template_xlsx() -> None:
     assert os.path.exists(template_path), f"Missing template: {template_path}"
 
     doc, warnings = import_wwr_xlsx(template_path)
-    # Standard template uses bare numbers 4 / 5 for 1x/2x lead_ms -> 2 mild conversion hints
-    assert len(warnings) == 2
-    assert all("换算为" in w and "ms" in w for w in warnings)
+    # 模板里旧的操作提前量格子直接忽略，不再提示
+    assert warnings == []
     assert doc.meta.name == "WWR_标准模板"
     assert doc.settings.cost_rates == [100.0]
     assert doc.settings.default_2x is True
@@ -195,9 +190,7 @@ def test_import_real_wwr_template_xlsx() -> None:
     assert doc.settings.end_pause is True
     assert doc.settings.pause_on_mark is True
     assert doc.settings.blind_step is True
-    assert doc.settings.deploy_area_first is True  # 表里没写就照旧先点部署区
-    assert doc.settings.lead_ms.x1 == 133
-    assert doc.settings.lead_ms.x2 == 83
+    assert doc.settings.deploy_area_first is False  # 表里没写就先选中操作对象
 
     assert len(doc.actions) == 1
     act = doc.actions[0]
@@ -207,7 +200,7 @@ def test_import_real_wwr_template_xlsx() -> None:
     assert act.rate_percent is None
 
 
-def test_import_xlsx_zero_rate_missing_deploy_fields_and_lead_hints(tmp_path: Path) -> None:
+def test_import_xlsx_zero_rate_and_missing_deploy_fields(tmp_path: Path) -> None:
     wb = Workbook()
     ws = wb.active
     ws.title = "作战记录"
@@ -245,11 +238,8 @@ def test_import_xlsx_zero_rate_missing_deploy_fields_and_lead_hints(tmp_path: Pa
         for w in warnings
     )
 
-    # Lead ms bare number (4) and 帧 suffix (5帧) converted & emit mild hints
-    assert doc.settings.lead_ms.x1 == 133
-    assert doc.settings.lead_ms.x2 == 83
-    assert any("1x操作提前量" in w and "133ms" in w for w in warnings)
-    assert any("2x操作提前量" in w and "83ms" in w for w in warnings)
+    # 旧表里的操作提前量格子直接忽略，不再提示
+    assert not any("提前量" in w for w in warnings)
 
     # 0 / 0% rate action rows preserved as manual 0.0 (not dropped)
     assert len(doc.actions) == 4
@@ -308,10 +298,7 @@ def test_import_synthetic_xlsx_multi_actions_and_formula_warning(tmp_path: Path)
     doc, warnings = import_wwr_xlsx(str(xlsx_path))
     assert doc.meta.stage_code == "4-10"
     assert doc.settings.cost_rates == [100.0, 50.0]
-    assert doc.settings.negative_cost == "on"
     assert doc.settings.default_2x is False
-    assert doc.settings.lead_ms.x1 == 120
-    assert doc.settings.lead_ms.x2 == 90
     assert doc.settings.clock_mode == "hybrid"
 
     assert len(doc.actions) == 6

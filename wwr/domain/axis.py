@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 ActionKind = Literal["deploy", "skill", "retreat", "pause", "speed", "rate", "noop"]
 Direction = Literal["up", "down", "left", "right"]
@@ -69,16 +69,8 @@ class EntryPauseConfig(BaseModel):
         return v
 
 
-class LeadMsConfig(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    x1: int = Field(default=133, alias="1x")
-    x2: int = Field(default=83, alias="2x")
-
-
 class AxisSettings(BaseModel):
     cost_rates: list[float] = Field(default_factory=lambda: [100.0])
-    negative_cost: Literal["auto", "on", "off"] = "auto"
     clock_mode: ClockMode = "cost_bar"
     default_2x: bool = False
     start_pause: bool = False
@@ -86,8 +78,7 @@ class AxisSettings(BaseModel):
     pause_on_mark: bool = True
     blind_step: bool = False
     # 技能 / 撤退走最后几帧前先点哪里：开 = 待部署的卡，关 = 直接选中操作对象（更快）
-    deploy_area_first: bool = True
-    lead_ms: LeadMsConfig = Field(default_factory=LeadMsConfig)
+    deploy_area_first: bool = False
     entry_pause: EntryPauseConfig = Field(default_factory=EntryPauseConfig)
 
 

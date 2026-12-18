@@ -102,7 +102,7 @@ function onLoadStageMap(): void {
             v-model="axis.meta.stage_code"
             type="text"
             class="paper-input flex-1 min-w-0 font-mono uppercase"
-            placeholder="如 1-7 / H12-4（失焦自动加载）"
+            placeholder="如 1-7 / H12-4"
             @blur="onStageCodeAutoLoad"
             @keyup.enter="onStageCodeAutoLoad"
           />
@@ -147,19 +147,6 @@ function onLoadStageMap(): void {
       </div>
 
       <label class="flex flex-col gap-1">
-        <span class="text-[12px] text-[#8ba09b]">负费模式</span>
-        <select
-          v-model="axis.settings.negative_cost"
-          class="paper-select"
-          @change="onSettingChange"
-        >
-          <option value="auto">自动检测</option>
-          <option value="on">强制开启</option>
-          <option value="off">关闭</option>
-        </select>
-      </label>
-
-      <label class="flex flex-col gap-1">
         <span class="text-[12px] text-[#8ba09b]">默认时钟模式</span>
         <select
           v-model="axis.settings.clock_mode"
@@ -171,30 +158,6 @@ function onLoadStageMap(): void {
           </option>
         </select>
       </label>
-
-      <div class="flex flex-col gap-1">
-        <span class="text-[12px] text-[#8ba09b]">操作提前量 (ms)</span>
-        <div class="grid grid-cols-2 gap-2">
-          <div class="flex items-center gap-1.5">
-            <span class="text-[12px] font-mono text-[#8ba09b]">1X</span>
-            <input
-              v-model.number="axis.settings.lead_ms['1x']"
-              type="number"
-              class="paper-input w-full font-mono text-right tabular"
-              @input="onSettingChange"
-            />
-          </div>
-          <div class="flex items-center gap-1.5">
-            <span class="text-[12px] font-mono text-[#8ba09b]">2X</span>
-            <input
-              v-model.number="axis.settings.lead_ms['2x']"
-              type="number"
-              class="paper-input w-full font-mono text-right tabular"
-              @input="onSettingChange"
-            />
-          </div>
-        </div>
-      </div>
     </div>
 
     <!-- Clean Sliding Switches -->

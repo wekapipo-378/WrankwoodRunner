@@ -20,7 +20,6 @@ from wwr.domain.axis import (
     AxisMeta,
     AxisSettings,
     EntryPauseConfig,
-    LeadMsConfig,
     RateEvent,
 )
 from wwr.domain.geometry import ViewportGeometry
@@ -797,7 +796,8 @@ def test_wwr_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
         # Check state dict reflects updated axis
         state1 = rt.get_state_dict()
         assert state1["axis"]["meta"]["name"] == "导入轴"
-        assert state1["axis"]["settings"]["lead_ms"] == {"1x": 120, "2x": 80}
+        # 旧轴里的操作提前量读进来直接丢掉，提前量已固定
+        assert "lead_ms" not in state1["axis"]["settings"]
 
         # Run selftest
         st = rt.run_selftest()
@@ -2759,8 +2759,10 @@ def _walk_to_target(
 ) -> tuple[bool, list[tuple[int, float]], int, int]:
     """停在 ``start``，目标第 100 帧；返回 (到没到, 快走了哪些, 慢走几步, 最后帧号)。"""
     monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.LEAD_MS_1X", 600)
+    monkeypatch.setattr("wwr.engine.scheduler.LEAD_MS_2X", 300)
     doc = AxisDocument(
-        settings=AxisSettings(end_pause=False, lead_ms=LeadMsConfig(x1=600, x2=300)),
+        settings=AxisSettings(end_pause=False),
         actions=[AxisAction(id="p", frame=100, kind="pause")],
     )
     sched, store, _bus, clk, _touch, _inp, prim = _make_wired_scheduler(doc, frame=start)
@@ -2862,11 +2864,11 @@ def _preselect_order(
 ) -> tuple[bool, int | None, list[str]]:
     """停在第 99 帧，第 100 帧放技能 / 撤退；返回 (成败, 实际帧, 做事的先后)。"""
     monkeypatch.setattr("wwr.engine.primitives.hybrid_sleep", lambda _s: None)
+    monkeypatch.setattr("wwr.engine.scheduler.LEAD_MS_1X", 600)
+    monkeypatch.setattr("wwr.engine.scheduler.LEAD_MS_2X", 300)
     action = AxisAction(**{"id": "s", "frame": 100, "kind": "skill", "unit": "芬", **action_kw})
     doc = AxisDocument(
-        settings=AxisSettings(
-            deploy_area_first=deploy_area_first, lead_ms=LeadMsConfig(x1=600, x2=300)
-        ),
+        settings=AxisSettings(deploy_area_first=deploy_area_first),
         actions=[action],
     )
     sched, store, _bus, clk, _touch, _inp, prim = _make_wired_scheduler(doc, frame=99)

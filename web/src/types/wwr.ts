@@ -1,7 +1,6 @@
 export type ActionKind = 'deploy' | 'skill' | 'retreat' | 'pause' | 'speed' | 'rate' | 'noop'
 export type Direction = 'up' | 'down' | 'left' | 'right'
 export type ClockMode = 'cost_bar' | 'logic_icon' | 'hybrid'
-export type NegativeCostMode = 'auto' | 'on' | 'off'
 export type EntryPauseTrigger = 'speed'
 export type RateMode = 'auto' | 'manual'
 export type ActionRunStatus = 'pending' | 'running' | 'ok' | 'failed' | 'skipped'
@@ -11,16 +10,8 @@ export interface EntryPauseConfig {
   trigger: EntryPauseTrigger
 }
 
-export interface LeadMsConfig {
-  '1x': number
-  '2x': number
-  x1?: number
-  x2?: number
-}
-
 export interface AxisSettings {
   cost_rates: number[]
-  negative_cost: NegativeCostMode
   clock_mode: ClockMode
   default_2x: boolean
   start_pause: boolean
@@ -28,7 +19,6 @@ export interface AxisSettings {
   pause_on_mark: boolean
   blind_step: boolean
   deploy_area_first: boolean
-  lead_ms: LeadMsConfig
   entry_pause: EntryPauseConfig
 }
 

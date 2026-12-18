@@ -287,7 +287,8 @@ class ClockPump:
         with self._clock_lock:
             if reset_offset:
                 self._frame_offset = 0
-            prev_raw = int(self._clock.snapshot().frame)
+            prev_snap = self._clock.snapshot()
+            prev_raw = int(prev_snap.frame)
             target_raw = (
                 max(0, int(arm_frame))
                 if arm_frame is not None
@@ -297,22 +298,23 @@ class ClockPump:
                 rates = [float(r) for r in doc.settings.cost_rates if float(r) >= 0.0]
                 base_rate = rates[0] if rates else 100.0
                 candidates = rates or [100.0]
-                neg = doc.settings.negative_cost
-                neg_override = True if neg == "on" else (False if neg == "off" else None)
-                neg_declared = neg != "off"
             else:
                 base_rate, candidates = 100.0, list(PREVIEW_RATES)
-                neg_override, neg_declared = None, True
 
             new_clock = create_clock(
                 mode,
                 rate_percent=base_rate,
                 rate_candidates=candidates,
-                neg_override=neg_override,
-                neg_declared=neg_declared,
                 require_hud=True,
             )
             new_clock.arm(target_raw)
+            # 切时钟时把时间锚带过去：否则按键记帧（逻辑图标钟）arm 后第一张只定锚
+            # 不走帧，白丢 1 帧。只在中途切（preserve 且没显式 arm_frame）时 rebase，
+            # 新开一把指定 start_frame 的照旧从那个时刻重新起锚。
+            if arm_frame is None:
+                rebase = getattr(new_clock, "rebase", None)
+                if rebase is not None:
+                    rebase(prev_snap.sample_ts)
             self._clock = new_clock
             self._clock_mode = mode
             adjusted = with_frame_offset(new_clock.snapshot(), self._frame_offset)

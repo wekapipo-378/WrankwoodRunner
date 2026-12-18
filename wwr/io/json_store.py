@@ -29,7 +29,6 @@ _FIELD_LABELS: dict[str, str] = {
     "updated_at": "更新时间",
     "settings": "轴设置",
     "cost_rates": "可出现回费速度",
-    "negative_cost": "局内负费",
     "clock_mode": "时钟模式",
     "default_2x": "默认2倍速",
     "start_pause": "开始前暂停",
@@ -37,11 +36,6 @@ _FIELD_LABELS: dict[str, str] = {
     "pause_on_mark": "打轴时暂停",
     "blind_step": "低回费盲步进",
     "deploy_area_first": "默认选中部署区",
-    "lead_ms": "操作提前量(ms)",
-    "1x": "1倍速提前量",
-    "2x": "2倍速提前量",
-    "x1": "1倍速提前量",
-    "x2": "2倍速提前量",
     "entry_pause": "入场暂停",
     "trigger": "触发方式",
     "actions": "动作列表",
@@ -278,15 +272,13 @@ def build_ai_conversion_prompt() -> str:
         },
         "settings": {
             "cost_rates": [100.0],
-            "negative_cost": "auto",
             "clock_mode": "cost_bar",
             "default_2x": True,
             "start_pause": False,
             "end_pause": True,
             "pause_on_mark": True,
             "blind_step": False,
-            "deploy_area_first": True,
-            "lead_ms": {"1x": 133, "2x": 83},
+            "deploy_area_first": False,
             "entry_pause": {"enabled": False, "trigger": "speed"},
         },
         "actions": [
@@ -347,10 +339,8 @@ def build_ai_conversion_prompt() -> str:
         "2. `meta`：`name`（轴名）、`stage_code`（关卡代号，如 `1-7`）、`author`（作者）。\n"
         "3. `settings`：\n"
         "   - `cost_rates`: 本局可能出现的正常回费速度百分比数组（如 `[100.0]` 或 `[100.0, 50.0]`）\n"
-        "   - `negative_cost`: `\"auto\"` | `\"on\"` | `\"off\"`\n"
         "   - `clock_mode`: `\"cost_bar\"` | `\"logic_icon\"` | `\"hybrid\"`\n"
         "   - `default_2x` / `start_pause` / `end_pause` / `pause_on_mark` / `blind_step` / `deploy_area_first`: 布尔值\n"
-        "   - `lead_ms`: `{\"1x\": 133, \"2x\": 83}`（单位毫秒）\n"
         "   - `entry_pause`: `{\"enabled\": false, \"trigger\": \"speed\"}`\n"
         "4. `actions[]` 每条动作字段：\n"
         "   - `id`: 唯一字符串（如 `\"act_0001\"`）\n"
