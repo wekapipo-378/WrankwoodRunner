@@ -817,6 +817,38 @@ def test_wwr_runtime_offline_workflow_and_selftest(tmp_path: Any) -> None:
         rt.shutdown()
 
 
+def test_axis_file_created_on_new_and_autosaved_on_every_edit(tmp_path: Path) -> None:
+    rt = WwrRuntime(
+        axes_dir=str(tmp_path / "axes"),
+        enable_hotkeys=False,
+        auto_discover_window=False,
+    )
+    try:
+        # 新建即建文件
+        doc, _ = rt.new_axis("实时轴", "1-7")
+        path = Path(rt.get_state_dict()["axis_path"] or "")
+        assert path == tmp_path / "axes" / "实时轴.json"
+        assert path.is_file()
+
+        # 编辑同步即写回同一个文件
+        doc.actions.append(AxisAction(frame=30, kind="noop"))
+        rt.update_current_axis(doc)
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        assert len(on_disk["actions"]) == 1
+
+        # 记帧直接追加并落盘
+        rt.mark_current_frame()
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        assert len(on_disk["actions"]) == 2
+        assert on_disk["actions"][-1]["note"] == "F5记帧"
+
+        # 重名新建不覆盖已有文件，自动加后缀
+        rt.new_axis("实时轴", "1-7")
+        assert (tmp_path / "axes" / "实时轴_2.json").is_file()
+    finally:
+        rt.shutdown()
+
+
 def test_wwr_runtime_preview_and_custom_card_binding(tmp_path: Any) -> None:
     bus = CaptureBus(hwnd=0)
     rt = WwrRuntime(

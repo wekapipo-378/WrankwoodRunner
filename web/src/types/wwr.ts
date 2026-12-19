@@ -232,6 +232,7 @@ export interface AxisMutationResponse {
   axis: AxisDocument
   warnings?: string[]
   map?: MapPayload | null
+  path?: string | null
 }
 
 export interface RuntimeEventItem {

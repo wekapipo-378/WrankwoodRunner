@@ -31,6 +31,10 @@ class RecordingMixin:
             idx = next((i for i, a in enumerate(actions) if a.frame > action.frame), len(actions))
             actions.insert(idx, action)
             self._doc.ensure_unique_ids()
+            try:  # 实时写盘：每录到一个动作就写回轴文件
+                self._write_axis_file_locked(self._doc)
+            except OSError:
+                logger.warning("录轴：写入轴文件失败", exc_info=True)
             proj, rec = self._current_projector, self._axis_recorder
             count = rec.recorded_count if rec is not None else (self._last_recorded_count + 1)
             self._last_recorded_count = count
@@ -76,6 +80,8 @@ class RecordingMixin:
             if self._doc is None:
                 self._doc = AxisDocument(meta=AxisMeta(name="录轴记录"))
                 self._axis_path = None
+            # 开始录轴就确保轴已有文件（没有就按轴名新建）
+            self._write_axis_file_locked(self._doc)
             stage_code = self._doc.meta.stage_code
 
         # 不沿用 _current_projector：启动时的资源检查（哪怕"已是最新"）会把它清成 None。

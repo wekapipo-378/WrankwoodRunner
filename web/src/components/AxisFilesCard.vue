@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { api } from '../api/client'
-import {
-  applyLoadedAxis,
-  pushToast,
-  saveCurrentAxis,
-  useWwrStore,
-} from '../stores/wwrStore'
+import { applyLoadedAxis, pushToast, useWwrStore } from '../stores/wwrStore'
 import {
   formatBytes,
   formatFileTime,
@@ -18,7 +13,7 @@ const emit = defineEmits<{
   loaded: []
 }>()
 
-const { runtime, axis } = useWwrStore()
+const { runtime } = useWwrStore()
 
 const files = ref<AxisFileItem[]>([])
 const loading = ref(false)
@@ -27,17 +22,6 @@ const openingPath = ref<string | null>(null)
 
 const newName = ref('新战术轴')
 const newStage = ref('')
-const saveFilename = ref(stripAxisExtension(runtime.axis_path) || '')
-
-watch(
-  () => runtime.axis_path,
-  (val) => {
-    const clean = stripAxisExtension(val)
-    if (clean) {
-      saveFilename.value = clean
-    }
-  },
-)
 
 function fileExt(item: AxisFileItem): string {
   const e = item.ext || item.type || ''
@@ -91,25 +75,17 @@ async function onCreateNew(): Promise<void> {
   working.value = true
   try {
     const res = await api.newAxis(newName.value.trim() || '未命名轴', newStage.value.trim())
-    applyLoadedAxis(res.axis, res.map, null)
-    saveFilename.value = res.axis.meta.name || ''
-    pushToast('success', `已新建轴「${res.axis.meta.name}」`)
+    applyLoadedAxis(res.axis, res.map, res.path ?? null)
+    const filename = res.path ? stripAxisExtension(res.path.split(/[\\/]/).pop() || '') : ''
+    pushToast(
+      'success',
+      filename ? `已新建轴「${res.axis.meta.name}」，文件：${filename}.json` : `已新建轴「${res.axis.meta.name}」`,
+    )
     emit('loaded')
   } catch (err) {
     pushToast('error', `新建轴失败: ${err instanceof Error ? err.message : ''}`)
   } finally {
     working.value = false
-  }
-}
-
-async function onSaveAs(): Promise<void> {
-  const raw = saveFilename.value.trim()
-  // Pass only pure filename stem (backend joins into axes/<name>.json automatically)
-  const cleanName = raw ? stripAxisExtension(raw) : ''
-  const p = await saveCurrentAxis(cleanName || undefined)
-  if (p) {
-    saveFilename.value = stripAxisExtension(p)
-    await refreshFiles()
   }
 }
 
@@ -182,23 +158,6 @@ onMounted(() => {
             </tr>
           </tbody>
         </table>
-      </div>
-
-      <!-- 保存当前轴 -->
-      <div class="border-t border-dashed border-[#33252B] px-4 py-3.5 flex flex-wrap items-center gap-2">
-        <div class="flex flex-1 min-w-[220px] items-center bg-[#0D0A0E] border border-[#4C3A41] focus-within:border-[#E0435F] px-2.5">
-          <input
-            v-model="saveFilename"
-            type="text"
-            class="flex-1 min-w-0 bg-transparent border-0 outline-none py-2 text-[13px] text-[#EDE6E3] placeholder:text-[#6f5e63]"
-            :placeholder="axis.meta.name || '如：1-7_稳定刷土'"
-            @keyup.enter="onSaveAs"
-          />
-          <span class="num text-[12px] text-[#8A7A80] select-none shrink-0">.json</span>
-        </div>
-        <button type="button" class="btn-soft text-[13px] shrink-0" :disabled="working" @click="onSaveAs">
-          保存 JSON
-        </button>
       </div>
     </section>
 

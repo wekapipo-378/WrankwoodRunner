@@ -469,6 +469,10 @@ class WwrRuntime(
         with self._lock:
             self._doc.actions.append(action)
             self._doc.ensure_unique_ids()
+            try:  # 实时写盘：记帧即写回轴文件
+                self._write_axis_file_locked(self._doc)
+            except OSError:
+                logger.warning("记帧：写入轴文件失败", exc_info=True)
         if running and scheduler is not None:
             scheduler.hot_update_axis(doc)
         self._event_bus.publish(

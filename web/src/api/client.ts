@@ -153,13 +153,6 @@ export const api = {
     })
   },
 
-  saveAxis(payload: { path?: string; axis?: AxisDocument }): Promise<{ path: string }> {
-    return requestJson<{ path: string }>('/api/axes/save', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
-  },
-
   importJson(raw: string): Promise<AxisMutationResponse> {
     return requestJson<AxisMutationResponse>('/api/axes/import-json', {
       method: 'POST',

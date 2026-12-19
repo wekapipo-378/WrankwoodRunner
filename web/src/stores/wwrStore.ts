@@ -20,7 +20,6 @@ import type {
   WsConnectionStatus,
 } from '../types/wwr'
 import {
-  baseFilename,
   clockModeLabel,
   createDefaultAxis,
   createEmptyAction,
@@ -84,7 +83,6 @@ function defaultOcr(): OcrSnapshot {
 const health = ref<HealthResponse | null>(null)
 const wsStatus = ref<WsConnectionStatus>('connecting')
 const busy = ref(false)
-const syncPending = ref(false)
 const dirty = ref(false)
 
 const runtime = reactive({
@@ -140,6 +138,8 @@ let eventSeq = 1
 let toastSeq = 1
 let syncTimer: number | null = null
 let wsClient: WwrWsClient | null = null
+// 本地轴编辑计数：请求/刷新返回时若计数变了，说明期间又有输入，不能用旧结果覆盖
+let axisEditSeq = 0
 
 export function pushToast(level: ToastItem['level'], message: string, durationMs = 3600): void {
   const id = toastSeq++
@@ -193,7 +193,8 @@ function applyRuntimePayload(payload: RuntimeStatePayload): void {
 }
 
 // 小步骤变化、记帧提示顶部状态栏已经在显示，进日志列表会刷屏
-const HIDDEN_EVENT_KINDS = new Set(['phase', 'clock_warn'])
+// axis_updated 是每次自动同步的回声（450ms 防抖后一次），同样不往日志里刷
+const HIDDEN_EVENT_KINDS = new Set(['phase', 'clock_warn', 'axis_updated'])
 
 function pushEvent(kind: string, ts: number, data: Record<string, unknown>): void {
   if (HIDDEN_EVENT_KINDS.has(kind)) return
@@ -238,6 +239,7 @@ export async function fetchMap(stageCode: string, silent = false): Promise<void>
 }
 
 export async function refreshFullState(preserveLocalAxisIfDirty = false): Promise<void> {
+  const editSeq = axisEditSeq
   try {
     const st = await api.getState()
     applyRuntimePayload(st)
@@ -264,7 +266,7 @@ export async function refreshFullState(preserveLocalAxisIfDirty = false): Promis
       }
     }
 
-    if (st.axis && (!preserveLocalAxisIfDirty || !dirty.value)) {
+    if (st.axis && (!preserveLocalAxisIfDirty || !dirty.value) && editSeq === axisEditSeq) {
       axis.value = normalizeAxisDocument(st.axis)
       dirty.value = false
       if (
@@ -295,34 +297,37 @@ export async function fetchHealth(): Promise<void> {
 }
 
 export function scheduleAxisSync(immediate = false): void {
+  axisEditSeq += 1
   dirty.value = true
   if (syncTimer !== null) {
     window.clearTimeout(syncTimer)
     syncTimer = null
   }
   if (immediate) {
-    void syncAxisToBackend(true)
+    void syncAxisToBackend()
     return
   }
   syncTimer = window.setTimeout(() => {
     syncTimer = null
-    void syncAxisToBackend(true)
+    void syncAxisToBackend()
   }, 450)
 }
 
-export async function syncAxisToBackend(silent = false): Promise<boolean> {
+export async function syncAxisToBackend(): Promise<boolean> {
   if (syncTimer !== null) {
     window.clearTimeout(syncTimer)
     syncTimer = null
   }
-  syncPending.value = true
+  const editSeq = axisEditSeq
   try {
+    // 后端收到即写回当前轴 JSON 文件（实时保存），首次没有文件会自动创建
     const res = await api.updateCurrentAxis(axis.value)
+    if (res.path) runtime.axis_path = res.path
     if (res.map !== undefined) {
       mapData.value = res.map ?? null
       mapError.value = ''
     }
-    if (!silent) pushToast('success', '轴修改已同步到运行引擎')
+    if (editSeq === axisEditSeq) dirty.value = false
     return true
   } catch (err) {
     const msg =
@@ -330,11 +335,9 @@ export async function syncAxisToBackend(silent = false): Promise<boolean> {
         ? err.issues[0]
         : err instanceof Error
           ? err.message
-          : '同步轴失败'
-    if (!silent) pushToast('error', `同步轴失败: ${msg}`)
+          : '写入轴文件失败'
+    pushToast('error', `自动保存失败：${msg}`)
     return false
-  } finally {
-    syncPending.value = false
   }
 }
 
@@ -360,26 +363,6 @@ export function applyLoadedAxis(
   }
   if (warnings && warnings.length > 0) {
     pushToast('warn', `导入提示 (${warnings.length}条): ${warnings[0]}`, 5000)
-  }
-}
-
-export async function saveCurrentAxis(customPath?: string): Promise<string | null> {
-  busy.value = true
-  try {
-    const res = await api.saveAxis({
-      path: customPath || runtime.axis_path || undefined,
-      axis: axis.value,
-    })
-    runtime.axis_path = res.path
-    dirty.value = false
-    pushToast('success', `已保存轴文件：${baseFilename(res.path)}`)
-    return res.path
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '保存失败'
-    pushToast('error', `保存失败: ${msg}`)
-    return null
-  } finally {
-    busy.value = false
   }
 }
 
@@ -461,7 +444,7 @@ export async function runStart(startFrame?: number): Promise<void> {
   busy.value = true
   try {
     if (dirty.value) {
-      const ok = await syncAxisToBackend(true)
+      const ok = await syncAxisToBackend()
       if (!ok) return
     }
     await api.runStart({
@@ -489,7 +472,7 @@ export async function runStop(): Promise<void> {
 export async function runTogglePause(): Promise<void> {
   try {
     if (dirty.value && runtime.manual_paused) {
-      await syncAxisToBackend(true)
+      await syncAxisToBackend()
     }
     await api.runTogglePause()
   } catch (err) {
@@ -534,17 +517,21 @@ function applyRecordedOp(data: Record<string, unknown>): void {
     selectedActionId.value = action.id
     return
   }
-  void refreshFullState(false)
+  // 没带动作就拉一次，但不覆盖本地正在编辑的轴
+  void refreshFullState(true)
 }
 
 export async function runMark(): Promise<void> {
   try {
-    await api.runMark()
+    const res = (await api.runMark()) as { action?: Record<string, unknown> } | null
+    const action = res?.action
+    if (action && typeof action === 'object') {
+      // 直接用响应里的新动作，不再整轴拉取覆盖本地未同步的编辑
+      applyRecordedOp({ action })
+    } else {
+      void refreshFullState(true)
+    }
     pushToast('success', `已记录当前帧 #${runtime.clock.frame}`)
-    // Refresh axis to pull newly appended mark row if backend modifies axis
-    window.setTimeout(() => {
-      void refreshFullState(false)
-    }, 180)
   } catch (err) {
     pushToast('error', `记帧失败: ${err instanceof Error ? err.message : ''}`)
   }
@@ -560,10 +547,10 @@ export async function toggleRecording(): Promise<void> {
         runtime.recorded_count = res.recorded_count
       }
       pushToast('info', `已停止录轴（共记录 ${runtime.recorded_count} 条动作）`)
-      void refreshFullState(false)
+      void refreshFullState(true)
     } else {
       if (dirty.value) {
-        const ok = await syncAxisToBackend(true)
+        const ok = await syncAxisToBackend()
         if (!ok) return
       }
       const res = await api.startRecording()
@@ -645,13 +632,14 @@ export function initWwrStore(): void {
             if (!resourceProgress.value.active) {
               void refreshFullState(true)
             }
-          } else if (
-            kind === 'mark' ||
-            kind === 'frame_marked' ||
-            kind === 'mark_frame' ||
-            kind === 'axis_updated'
-          ) {
-            void refreshFullState(false)
+          } else if (kind === 'frame_marked') {
+            // 事件自带新记的动作，增量追加即可；整轴刷新会冲掉正在输入的内容
+            applyRecordedOp(data)
+          } else if (kind === 'axis_updated') {
+            // 自动同步回声：有未保存编辑时保留本地（preserve=true），别覆盖正在打字的内容
+            void refreshFullState(true)
+          } else if (kind === 'mark' || kind === 'mark_frame') {
+            void refreshFullState(true)
           } else if (kind === 'record_op') {
             applyRecordedOp(data)
           } else if (kind === 'record_start') {
@@ -664,7 +652,7 @@ export function initWwrStore(): void {
             if (typeof data.recorded_count === 'number') {
               runtime.recorded_count = data.recorded_count
             }
-            void refreshFullState(false)
+            void refreshFullState(true)
           }
           if (kind === 'error' && data.message) {
             pushToast('error', String(data.message))
@@ -703,7 +691,6 @@ export function useWwrStore() {
     health,
     wsStatus,
     busy,
-    syncPending,
     dirty,
     runtime,
     axis,

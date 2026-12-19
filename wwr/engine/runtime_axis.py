@@ -34,6 +34,26 @@ class AxisFilesMixin:
     def list_axes(self) -> list[dict[str, Any]]:
         return list_axis_files(self._axes_dir)
 
+    def _allocate_axis_file_locked(self, doc: AxisDocument) -> str:
+        """给还没有文件的轴按轴名分配一个不重名的 `axes/<名>.json`。调用方持锁。"""
+        os.makedirs(self._axes_dir, exist_ok=True)
+        stem = _sanitize_filename(doc.meta.name or doc.meta.stage_code, "axis")
+        target = os.path.abspath(os.path.join(self._axes_dir, f"{stem}.json"))
+        n = 2
+        while os.path.exists(target):
+            target = os.path.abspath(os.path.join(self._axes_dir, f"{stem}_{n}.json"))
+            n += 1
+        return target
+
+    def _write_axis_file_locked(self, doc: AxisDocument) -> str:
+        """实时写盘：已有轴文件就覆盖它，没有就新建；调用方持锁。"""
+        target = self._axis_path
+        if not (target and target.lower().endswith(".json")):
+            target = self._allocate_axis_file_locked(doc)
+        save_axis_json(doc, target)
+        self._axis_path = target
+        return target
+
     def _resolve_axis_path(self, path: str) -> str:
         raw = str(path or "").strip()
         if not raw:
@@ -72,6 +92,7 @@ class AxisFilesMixin:
         event_path: str | None = None,
         preserve_path: bool = False,
         reset_results: bool = False,
+        autosave: bool = False,
     ) -> dict[str, Any] | None:
         for action in doc.actions:
             if action.when and action.when.strip():
@@ -87,6 +108,8 @@ class AxisFilesMixin:
             self._doc = doc
             if not preserve_path:
                 self._axis_path = axis_path
+            if autosave:
+                self._write_axis_file_locked(doc)
             self._current_projector = proj
             scheduler, running, nav = self._scheduler, self.is_running, self._nav_loop
 
@@ -144,12 +167,21 @@ class AxisFilesMixin:
         doc = AxisDocument(
             meta=AxisMeta(name=(name or "").strip() or "新建轴", stage_code=(stage_code or "").strip())
         )
-        map_payload = self._apply_doc(doc, axis_path=None, event_kind="axis_updated", reset_results=True)
+        # 新建轴当场建文件（axes/<轴名>.json，重名自动加后缀）
+        map_payload = self._apply_doc(
+            doc, axis_path=None, event_kind="axis_updated", reset_results=True, autosave=True
+        )
         return doc, map_payload
 
     def update_current_axis(self, doc: AxisDocument) -> tuple[AxisDocument, dict[str, Any] | None]:
+        # 实时编辑：每次同步都写回当前轴 JSON 文件
         map_payload = self._apply_doc(
-            doc, axis_path=None, event_kind="axis_updated", preserve_path=True, reset_results=False
+            doc,
+            axis_path=None,
+            event_kind="axis_updated",
+            preserve_path=True,
+            reset_results=False,
+            autosave=True,
         )
         return doc, map_payload
 
@@ -180,7 +212,13 @@ class AxisFilesMixin:
 
     def import_json_text(self, raw: str) -> tuple[AxisDocument, dict[str, Any] | None]:
         doc = parse_axis_json(raw)
+        # 导入即建文件（axes/<轴名>.json，重名自动加后缀）
         map_payload = self._apply_doc(
-            doc, axis_path=None, event_kind="axis_loaded", event_path=None, reset_results=True
+            doc,
+            axis_path=None,
+            event_kind="axis_loaded",
+            event_path=None,
+            reset_results=True,
+            autosave=True,
         )
         return doc, map_payload

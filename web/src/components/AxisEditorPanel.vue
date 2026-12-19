@@ -17,7 +17,7 @@ import {
 } from '../utils/format'
 import type { ActionKind, ActionRuntimeResult, AxisAction, Direction } from '../types/wwr'
 
-const { axis, runtime, selectedActionId, dirty } = useWwrStore()
+const { axis, runtime, selectedActionId } = useWwrStore()
 
 // 0.2.0 先不开放执行条件（when）；以后放开改成 true
 const CONDITIONS_ENABLED = false
@@ -298,7 +298,6 @@ onBeforeUnmount(() => {
           <span class="serif text-[20px] leading-none">动作</span>
         </h2>
         <span class="num text-[13px] text-[#9C8F93]">{{ progressText }}</span>
-        <span v-if="dirty" class="text-[12px] text-[#E8B54A]">未保存</span>
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">

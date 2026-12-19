@@ -18,7 +18,6 @@ import {
   dismissToast,
   disposeWwrStore,
   initWwrStore,
-  saveCurrentAxis,
   useWwrStore,
 } from './stores/wwrStore'
 
@@ -26,7 +25,7 @@ type PageId = 'run' | 'library' | 'axis' | 'system'
 
 const page = ref<PageId>('run')
 
-const { health, wsStatus, busy, dirty, syncPending, runtime, axis, toasts } = useWwrStore()
+const { health, wsStatus, runtime, axis, toasts } = useWwrStore()
 
 const NAV: Array<{ id: PageId; key: string; label: string }> = [
   { id: 'run', key: 'A', label: '执行' },
@@ -58,13 +57,6 @@ function goStartFrom(): void {
   void nextTick(() => window.scrollTo({ top: 0 }))
 }
 
-function onKeyDown(ev: KeyboardEvent): void {
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
-    ev.preventDefault()
-    void saveCurrentAxis()
-  }
-}
-
 function toastBorderClass(level: 'info' | 'success' | 'warn' | 'error'): string {
   switch (level) {
     case 'success':
@@ -93,11 +85,9 @@ function toastDotClass(level: 'info' | 'success' | 'warn' | 'error'): string {
 
 onMounted(() => {
   initWwrStore()
-  window.addEventListener('keydown', onKeyDown)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeyDown)
   disposeWwrStore()
 })
 </script>
@@ -143,17 +133,6 @@ onBeforeUnmount(() => {
           <span class="dot" :class="health.admin ? 'bg-[#5FB3BF]' : 'bg-[#E8B54A]'" />
           <span>{{ health.admin ? '管理员' : '非管理员' }}</span>
         </span>
-
-        <button
-          type="button"
-          class="min-h-[36px] px-3.5 flex items-center gap-2 bg-transparent border border-[#6A5058] text-[#EDE6E3] text-[13px] cursor-pointer hover:bg-[#1E1520] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
-          :disabled="busy"
-          title="保存当前轴"
-          @click="saveCurrentAxis()"
-        >
-          <span v-if="dirty" class="dot bg-[#E8B54A]" />
-          <span>{{ syncPending ? '同步中' : '保存' }}</span>
-        </button>
 
         <span class="stamp" :style="{ color: stamp.color }">{{ stamp.text }}</span>
       </div>

@@ -148,6 +148,14 @@ def _conflict(msg: str) -> HTTPException:
     )
 
 
+def _axis_write_error(exc: OSError) -> HTTPException:
+    msg = f"写入轴文件失败：{exc}"
+    return HTTPException(
+        status_code=500,
+        detail={"message": msg, "issues": [msg]},
+    )
+
+
 def _validate_axis_dict(payload: dict[str, Any]) -> AxisDocument:
     try:
         raw = json.dumps(payload, ensure_ascii=False)
@@ -271,18 +279,22 @@ def create_app(
             "axis": _serialize_axis(doc),
             "warnings": list(warnings),
             "map": map_payload,
+            "path": runtime.get_state_dict().get("axis_path"),
         }
 
     @app.post("/api/axes/new")
     def new_axis(req: NewAxisRequest) -> dict[str, Any]:
         try:
             doc, map_payload = runtime.new_axis(req.name, req.stage_code)
+        except OSError as exc:
+            raise _axis_write_error(exc) from exc
         except ValueError as exc:
             raise _bad_request(str(exc)) from exc
         return {
             "axis": _serialize_axis(doc),
             "warnings": [],
             "map": map_payload,
+            "path": runtime.get_state_dict().get("axis_path"),
         }
 
     @app.put("/api/axes/current")
@@ -292,12 +304,15 @@ def create_app(
             updated, map_payload = runtime.update_current_axis(doc)
         except AxisFormatError as exc:
             raise _axis_error_http(exc) from exc
+        except OSError as exc:
+            raise _axis_write_error(exc) from exc
         except ValueError as exc:
             raise _bad_request(str(exc)) from exc
         return {
             "axis": _serialize_axis(updated),
             "warnings": [],
             "map": map_payload,
+            "path": runtime.get_state_dict().get("axis_path"),
         }
 
     @app.post("/api/axes/save")
@@ -310,7 +325,9 @@ def create_app(
             saved_path = runtime.save_current_axis(path=req.path, doc=doc)
         except AxisFormatError as exc:
             raise _axis_error_http(exc) from exc
-        except (OSError, ValueError, RuntimeError) as exc:
+        except OSError as exc:
+            raise _axis_write_error(exc) from exc
+        except (ValueError, RuntimeError) as exc:
             raise _bad_request(str(exc)) from exc
         return {"path": saved_path}
 
@@ -320,12 +337,15 @@ def create_app(
             doc, map_payload = runtime.import_json_text(req.raw)
         except AxisFormatError as exc:
             raise _axis_error_http(exc) from exc
+        except OSError as exc:
+            raise _axis_write_error(exc) from exc
         except ValueError as exc:
             raise _bad_request(str(exc)) from exc
         return {
             "axis": _serialize_axis(doc),
             "warnings": [],
             "map": map_payload,
+            "path": runtime.get_state_dict().get("axis_path"),
         }
 
     @app.get("/api/axes/ai-prompt")
@@ -428,6 +448,8 @@ def create_app(
             res = runtime.start_recording()
         except RuntimeError as exc:
             raise _conflict(str(exc)) from exc
+        except OSError as exc:
+            raise _axis_write_error(exc) from exc
         except ValueError as exc:
             raise _bad_request(str(exc)) from exc
         payload: dict[str, Any] = {"ok": True}

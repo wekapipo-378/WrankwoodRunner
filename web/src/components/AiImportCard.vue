@@ -67,7 +67,7 @@ async function onImport(): Promise<void> {
   importing.value = true
   try {
     const res = await api.importJson(cleaned)
-    applyLoadedAxis(res.axis, res.map, null, res.warnings)
+    applyLoadedAxis(res.axis, res.map, res.path ?? null, res.warnings)
     pushToast('success', `JSON 校验通过，已导入 ${res.axis.actions.length} 条动作`)
     rawJson.value = ''
     emit('loaded')
