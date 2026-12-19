@@ -33,6 +33,7 @@ class RapidOcrEngine:
 
     def __init__(self, model_dir: str | None = None) -> None:
         self._lock = threading.Lock()
+        self._init_lock = threading.Lock()
         self._engine: Any = None
         self._api = ""
         self._model_dir = model_dir or os.environ.get("WWR_OCR_MODEL_DIR", "")
@@ -44,30 +45,39 @@ class RapidOcrEngine:
             return self._engine
         if self._failed is not None:
             return None
-        engine, api = self._build_engine()
-        if engine is None:
-            return None
-        self._engine, self._api = engine, api
-        logger.info("RapidOCR 已就绪（%s，%s 接口）", self._model_dir or "随包模型", api)
-        return engine
+        with self._init_lock:  # 预热线程和自检可能同时进来，只建一份模型
+            if self._engine is not None:
+                return self._engine
+            if self._failed is not None:
+                return None
+            engine, api = self._build_engine()
+            if engine is None:
+                return None
+            self._engine, self._api = engine, api
+            logger.info("RapidOCR 已就绪（%s，%s 接口）", self._model_dir or "随包模型", api)
+            return engine
 
     def _build_engine(self) -> tuple[Any, str]:
         """两种包装各有各的 API：新包 `rapidocr`(3.x) 返回对象，老包返回元组。"""
+        errors: list[str] = []
         try:  # 新包：rapidocr >= 3（默认 PP-OCRv6）
             from rapidocr import RapidOCR as NewRapid
 
             params = {"EngineConfig.onnxruntime.intra_op_num_threads": self.THREADS}
             return NewRapid(**self._model_kwargs(), params=params), "v3"
-        except Exception:
-            pass
+        except Exception as exc:  # 缺配置/模型、导入失败等
+            errors.append(f"rapidocr(3.x) 初始化失败：{exc!r}")
+            logger.warning("rapidocr(3.x) 初始化失败：%r", exc)
         try:  # 老包：rapidocr_onnxruntime（默认 PP-OCRv3）
             from rapidocr_onnxruntime import RapidOCR as OldRapid
 
             return OldRapid(**self._model_kwargs()), "v1"
         except Exception as exc:  # pragma: no cover - 取决于环境
-            self._failed = f"没装 rapidocr：{exc}"
-            logger.warning("RapidOCR 不可用：%s", self._failed)
-            return None, ""
+            errors.append(f"rapidocr_onnxruntime 初始化失败：{exc!r}")
+            logger.warning("rapidocr_onnxruntime 初始化失败：%r", exc)
+        self._failed = "；".join(errors) or "没有可用的 RapidOCR 包"
+        logger.warning("RapidOCR 不可用：%s", self._failed)
+        return None, ""
 
     def _model_kwargs(self) -> dict[str, str]:
         """有 model_dir 就指向自己的一套 onnx；没有就用随包模型。"""
@@ -93,6 +103,12 @@ class RapidOcrEngine:
     @property
     def available(self) -> bool:
         return self._ensure_engine() is not None
+
+    @property
+    def last_error(self) -> str | None:
+        """初始化失败的原因（可用时为 None）；给自检和日志用。"""
+        self._ensure_engine()
+        return self._failed
 
     # ---- 识别 ----
     def recognize(self, bgr: np.ndarray | None) -> list[dict[str, Any]]:

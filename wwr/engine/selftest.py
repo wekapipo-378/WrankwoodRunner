@@ -73,6 +73,29 @@ def run_runtime_selftest(
     except Exception as exc:
         add_check("winrt_ocr", False, f"unavailable: {exc}", required=False)
 
+    # 7. RapidOCR availability（默认 OCR 引擎；打包漏带模型时 exe 里这里会 FAIL）
+    backend = (os.environ.get("WWR_OCR_BACKEND") or "rapid").strip().lower()
+    if backend == "rapid":
+        try:
+            rapid = getattr(ocr_service, "rapid_engine", None)
+            if rapid is None:
+                from wwr.perception.ocr_rapid import RapidOcrEngine
+
+                rapid = RapidOcrEngine()
+            rapid_ok = bool(rapid.available)
+            detail = "PP-OCR ready" if rapid_ok else f"RapidOCR init failed: {rapid.last_error}"
+            # 开发环境没装 rapidocr 不算核心失败；打包后的 exe 必须可用
+            add_check("rapid_ocr", rapid_ok, detail, required=bool(getattr(sys, "frozen", False)))
+        except Exception as exc:
+            add_check(
+                "rapid_ocr",
+                False,
+                f"unavailable: {exc}",
+                required=bool(getattr(sys, "frozen", False)),
+            )
+    else:
+        add_check("rapid_ocr", True, f"skipped (WWR_OCR_BACKEND={backend})", required=False)
+
     # 7. Writable out/ directory under app_root()
     out_dir = os.path.join(app_root(), "out")
     probe = os.path.join(out_dir, f".selftest_{os.getpid()}_{threading.get_ident()}.tmp")

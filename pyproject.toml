@@ -25,6 +25,8 @@ dependencies = [
     "uvicorn>=0.32",
     "websockets>=13.0",
     "pydantic>=2.9",
+    "rapidocr>=3.0",
+    "onnxruntime>=1.17",
 ]
 
 [project.optional-dependencies]

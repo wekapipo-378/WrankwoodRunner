@@ -500,6 +500,11 @@ class OcrService:
         if ok:
             logger.info("RapidOCR 预热完成，用时 %.0f ms", (time.perf_counter() - t0) * 1000)
 
+    @property
+    def rapid_engine(self) -> RapidOcrEngine | None:
+        """当前 OcrService 持有的 RapidOCR 引擎；自检复用它，避免再加载一份模型。"""
+        return self._rapid
+
     def _ensure_worker(self) -> asyncio.AbstractEventLoop:
         if self._closed:
             raise RuntimeError("OcrService is closed")

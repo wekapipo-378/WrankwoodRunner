@@ -127,6 +127,10 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
         "build/pyinstaller",
         "--paths",
         ".",
+        # RapidOCR 的 config.yaml / default_models.yaml / models/*.onnx 是包数据，
+        # 不收集的话 exe 里 RapidOCR 初始化失败，会悄悄退回 WinRT OCR（读不出关卡代号）。
+        "--collect-data",
+        "rapidocr",
     ]
 
     data_specs: list[tuple[Path, str]] = [
@@ -148,6 +152,24 @@ def build(stamp: str, *, include_web_dist: bool) -> Path:
     return out
 
 
+def _copy_ocr_licenses(app: Path) -> None:
+    """把 RapidOCR / ONNX Runtime 的许可原文带进包（Apache-2.0 再分发要求）。"""
+    from importlib import metadata
+
+    dest = app / "LICENSES"
+    dest.mkdir(exist_ok=True)
+    for dist_name, prefix in (("rapidocr", "RapidOCR"), ("onnxruntime", "onnxruntime")):
+        try:
+            dist = metadata.distribution(dist_name)
+            for rel in dist.files or ():
+                if Path(str(rel)).name in ("LICENSE", "MODEL_LICENSES.md"):
+                    src = dist.locate_file(rel)
+                    if os.path.isfile(src):
+                        shutil.copy2(src, dest / f"{prefix}-{Path(str(rel)).name}")
+        except Exception:
+            log(f"  [警告] 没取到 {dist_name} 的许可文件，包内 LICENSES/ 可能不全")
+
+
 def assemble(out: Path, with_resources: bool, app: Path) -> None:
     log(f"[2/3] 组装到 release/{app.name}")
     src_app = out / "WrankwoodRunner"
@@ -163,6 +185,11 @@ def assemble(out: Path, with_resources: bool, app: Path) -> None:
     notices_src = ROOT / "THIRD_PARTY_NOTICES.txt"
     if notices_src.exists():
         shutil.copy2(notices_src, app / notices_src.name)
+
+    _copy_ocr_licenses(app)
+
+    # out/ 是运行期目录：上次跑过会留下日志、资源备份和 .git，重新组装时清掉
+    shutil.rmtree(app / "out", ignore_errors=True)
 
     axes = app / "axes"
     axes.mkdir(exist_ok=True)

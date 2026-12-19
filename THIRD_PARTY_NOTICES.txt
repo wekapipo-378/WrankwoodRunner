@@ -53,7 +53,8 @@ WebUI 使用以下字体，离线随包提供；许可原文位于发布包的 w
 四、运行与构建依赖
 ------------------
 后端：Python、FastAPI、Uvicorn、Pydantic、NumPy、OpenCV、Pillow、pywin32、
-      windows-capture、WinRT、websockets
+      windows-capture、WinRT、websockets、RapidOCR（Apache-2.0，含 PP-OCR 模型）、
+      ONNX Runtime（MIT）
 前端：Vue 3、Vite、Tailwind CSS、Lucide、TypeScript
 打包：PyInstaller
 以上组件按各自的开源许可发布，权利归各自作者所有。
